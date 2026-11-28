@@ -2326,6 +2326,10 @@ export const TOOLS: Record<string, Tool> = {
             items: { type: 'string' as const },
           },
           wholesaleOnly: { type: 'boolean' as const, description: 'Only when a person said these colours are wholesale only and never go on Shopify' },
+          soldOut: {
+            type: 'boolean' as const,
+            description: 'Only when a person said the new size or colour should show as sold out. On Shopify it then cannot be bought at 0, even where the sizes it copies take pre-orders. Without it, it sells or not exactly as the size it was copied from does.',
+          },
         },
         required: ['productId'],
       },
@@ -2347,13 +2351,14 @@ export const TOOLS: Record<string, Tool> = {
         if (unknown.length) return { created: 0, error: `No colourway ${unknown.join(', ')} on ${product.name}.` }
         const colours = ids.length ? ids.map((id) => product.colorways.find((c) => c.id === id)!.customerName) : [null]
         const { addVariantsInShopify } = await import('@/lib/shopify-variants')
-        const r = await addVariantsInShopify(product.id, colours, sizesIn, currentActor())
+        const soldOut = i.soldOut === true
+        const r = await addVariantsInShopify(product.id, colours, sizesIn, currentActor(), { soldOut })
         if (!r.ok) return { created: 0, error: r.error }
         return {
           created: r.created.length, alreadyInShopify: r.already, names: r.created, skus: r.skus,
           ...(r.skuProblems.length ? { problems: r.skuProblems } : {}),
           tellTheUser: r.created.length
-            ? `Added ${r.created.join(', ')} to ${product.name} in Shopify at 0 stock and ${r.price === '' ? '' : `$${r.price}, the same price as the size it was copied from, `}linked here` +
+            ? `Added ${r.created.join(', ')} to ${product.name} in Shopify at 0 stock${soldOut ? ', showing sold out,' : ''} and ${r.price === '' ? 'each at the price of the size it was copied from, ' : `$${r.price}, the same price as the size it was copied from, `}linked here` +
               (r.skus.length ? ` with ${r.skus.join(', ')}` : '') + '. Point the PO lines at them now (update_purchase_order_lines, setProductVariantId).'
             : `${product.name} already has ${r.already.join(', ')} in Shopify; nothing was made.`,
         }

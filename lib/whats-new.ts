@@ -306,6 +306,10 @@ export const WHATS_NEW: Update[] = [
     on: '2026-11-24', path: '/stylists',
     text: 'Mouse can now book back a single piece from a stylist pull ("Karolyn\'s Splish tee came back"), leaving the rest of the pull out. Before, she could only take back the whole pull.',
   },
+  {
+    on: '2026-11-28', path: '/chat',
+    text: 'Mouse can now add a new size to a product that is several listings on Shopify, like the Cleo Tee, where each colour has its own page. Each colour gets the size on its own listing. Say "sold out" and it shows sold out even where the other sizes take pre-orders.',
+  },
 ]
 
 /** The updates no earlier edition carried, oldest first. `earlier` is the text of past editions. Pure. */

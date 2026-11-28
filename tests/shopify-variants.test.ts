@@ -46,3 +46,37 @@ test('an access-denied error is recognised so a newly granted permission gets a 
   assert.equal(isAccessDenied('Shopify GraphQL: Access denied for productVariantsBulkCreate field. Required access: `write_products` access scope.'), true)
   assert.equal(isAccessDenied('Shopify GraphQL: Product does not exist'), false)
 })
+
+import { listingsForColours } from '../lib/shopify-variants'
+
+// The Cleo Tee, 28 Nov 2026: one app product, five Shopify listings.
+const teeLinked = [
+  { colour: 'Black', shopifyVariantId: 'b1' }, { colour: 'White', shopifyVariantId: 'w1' },
+  { colour: 'Shell', shopifyVariantId: 's1' }, { colour: 'Shell', shopifyVariantId: 's2' },
+  { colour: 'Splish', shopifyVariantId: 'p1' },
+]
+const teeListing = new Map([['b1', 'TEE'], ['w1', 'TEE'], ['s1', 'SHELL'], ['s2', 'SHELL'], ['p1', 'SPLISH']])
+
+test('a product split over several Shopify listings sends each colour to its own listing', () => {
+  const r = listingsForColours(null, ['Black', 'Shell', 'White', 'Splish'], teeLinked, teeListing)
+  assert.deepEqual(r.problems, [])
+  assert.deepEqual([...r.groups.entries()], [['TEE', ['Black', 'White']], ['SHELL', ['Shell']], ['SPLISH', ['Splish']]])
+})
+
+test('a product with its own listing keeps every colour on it', () => {
+  const r = listingsForColours('ONE', ['Black', 'Navy'], [], new Map())
+  assert.deepEqual([...r.groups.entries()], [['ONE', ['Black', 'Navy']]])
+})
+
+test('a colour with no linked variant, or none named on a split product, is named, not guessed', () => {
+  assert.match(listingsForColours(null, ['Navy'], teeLinked, teeListing).problems[0], /Navy has no variant linked/)
+  assert.match(listingsForColours(null, [null], teeLinked, teeListing).problems[0], /spread over 3 Shopify listings/)
+  assert.deepEqual([...listingsForColours(null, [null], [{ colour: null, shopifyVariantId: 'x' }], new Map([['x', 'L']])).groups.entries()], [['L', [null]]])
+})
+
+test('sold out stops a new size selling at 0 even when its siblings take pre-orders', () => {
+  const pre = { ...v('Black', '3'), inventoryPolicy: 'CONTINUE' }
+  const [m] = planNewVariants(['Color', 'Size'], [pre], ['Black'], ['4']).make
+  assert.equal(variantInput(m, 'L').inventoryPolicy, 'CONTINUE')
+  assert.equal(variantInput(m, 'L', { soldOut: true }).inventoryPolicy, 'DENY')
+})

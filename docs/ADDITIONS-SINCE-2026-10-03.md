@@ -978,6 +978,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/mouse/issues.ts` (`repeatUpdate`), `tests/mouse-issues.test.ts`.
 - **Needs:** nothing.
 
+### New sizes on a product split across several Shopify listings
+- **Problem:** one app product can be several Shopify products, for example one listing per colour. The product then has no single Shopify id, so adding a size was refused with "no Shopify listing on record", even though every variant was linked. Separately, a new size copied its sibling's inventory policy, so on a product that takes pre-orders it could never show as sold out.
+- **Change:** each colour goes to the Shopify listing its own linked variants are on (`listingsForColours`, which reads the variant-to-listing link from Shopify). It refuses a colour with no linked variant, or one linked across two listings, rather than guessing. Every listing is planned before anything is created, so a problem on one colour makes nothing on the others. A new `soldOut` option sets the policy to DENY for the new variants only.
+- **Files:** `lib/shopify-variants.ts` (`listingsForColours`, `addVariantsInShopify`, `variantInput`), `lib/mouse/tools.ts` (`create_product_variants`), `tests/shopify-variants.test.ts`.
+- **Needs:** Shopify.
+
 ---
 
 ## Setup notes for a new install
