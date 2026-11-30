@@ -984,6 +984,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/shopify-variants.ts` (`listingsForColours`, `addVariantsInShopify`, `variantInput`), `lib/mouse/tools.ts` (`create_product_variants`), `tests/shopify-variants.test.ts`.
 - **Needs:** Shopify.
 
+### Forward a received email with its attachments
+- **Problem:** the assistant could read a PDF that arrived by email but had no way to pass it on. Its send tool could only attach files already saved in the Files area, so "forward that invoice to the bookkeeper" ended in "I can't forward an email or its PDF yet".
+- **Change:** the send tool takes `forward: <received email id>`. The original's text goes below the person's note under a standard "Forwarded message" header, subject defaults to "Fwd: …", and every attachment is fetched from Resend's receiving API and attached again, whatever its type. All or nothing: a file that cannot be fetched, or more than 28MB / 20 files, sends nothing. Mail to the public support address and mail whose content was cleared by the storage clean-up are refused. The tool's existing draft-first rule, known-address check and team-only rule for runs started by email all still apply.
+- **Files:** `lib/forward-email.ts` (`forwardSource`, `forwardSubject`, `forwardBody`, `forwardAttachments`), `lib/mouse/tools.ts` (`send_email`), `lib/mouse/prompt.ts`, `tests/forward-email.test.ts`.
+- **Needs:** email (Resend inbound and outbound).
+
 ---
 
 ## Setup notes for a new install

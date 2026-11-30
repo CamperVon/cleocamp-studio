@@ -310,6 +310,10 @@ export const WHATS_NEW: Update[] = [
     on: '2026-11-28', path: '/chat',
     text: 'Mouse can now add a new size to a product that is several listings on Shopify, like the Cleo Tee, where each colour has its own page. Each colour gets the size on its own listing. Say "sold out" and it shows sold out even where the other sizes take pre-orders.',
   },
+  {
+    on: '2026-11-30',
+    text: 'Mouse can now forward an email she received, PDFs and all. Ask in chat ("forward the Calamo invoice to Jane") and she shows you the draft with every attachment named before it goes.',
+  },
 ]
 
 /** The updates no earlier edition carried, oldest first. `earlier` is the text of past editions. Pure. */
