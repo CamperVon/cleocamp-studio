@@ -2460,23 +2460,77 @@ export const TOOLS: Record<string, Tool> = {
         )
         if (collides) problems.push(`"${to}" is already a size on ${product.name}`)
       }
-      if (problems.length) return { renamed: 0, error: problems.join('; ') }
+      // A size-specific bill-of-materials line matches on the size's name, so
+      // it is renamed with the variants: on 30 Nov 2026 the Tutu's "S/M only"
+      // tulle line was left on "S/M" after S/M became One Size.
+      const bom = await db.bomLine.findMany({
+        where: { parentProductId: product.id, size: { in: [...renames.map((r) => r.from), ...renames.map((r) => r.to)] } },
+        select: { componentId: true, size: true, colorway: true },
+      })
+      const { bomRenameClashes } = await import('@/lib/size-rename')
+      const clashes = bomRenameClashes(bom, renames)
+      if (clashes.length) return { renamed: 0, error: `The materials list already has ${clashes.join('; ')}. Merge those lines first.` }
 
-      let renamed = 0
-      for (const { from, to } of renames) {
-        const res = await db.productVariant.updateMany({
-          where: { productId: product.id, size: from },
-          data: { size: to },
-        })
-        renamed += res.count
-      }
+      let renamed = 0, bomRenamed = 0
+      await db.$transaction(async (tx) => {
+        for (const { from, to } of renames) {
+          renamed += (await tx.productVariant.updateMany({ where: { productId: product.id, size: from }, data: { size: to } })).count
+          bomRenamed += (await tx.bomLine.updateMany({ where: { parentProductId: product.id, size: from }, data: { size: to } })).count
+        }
+      })
       return {
         renamed,
+        bomLinesRenamed: bomRenamed,
         tellTheUser:
           `${product.name} sizes are now ` +
           renames.map((r) => `${r.from} \u2192 ${r.to}`).join(', ') +
-          ` \u2014 ${renamed} variant${renamed === 1 ? '' : 's'} relabelled. Nothing pointing at them moved.`,
+          ` \u2014 ${renamed} variant${renamed === 1 ? '' : 's'} relabelled` +
+          (bomRenamed ? `, and ${bomRenamed} size-specific material line${bomRenamed === 1 ? '' : 's'} with them` : '') +
+          '. Nothing pointing at them moved.',
       }
+    },
+  },
+  remove_unused_variants: {
+    def: {
+      name: 'remove_unused_variants',
+      description:
+        'Remove sizes or colours of a product that were made in the app and never used, when a ' +
+        'person says they should not exist (Brandon, 30 Nov 2026: the Tutu became one size and ' +
+        'its L/XL variants had to be "cleared out"). Refuses any variant on Shopify, with stock, ' +
+        'or with anything pointing at it (a stock entry, a PO or run line, a count, a stylist ' +
+        'pull), and then removes none of them. Never use it to tidy up on your own.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          variantIds: { type: 'array' as const, items: { type: 'string' as const }, description: 'The variants to remove' },
+        },
+        required: ['variantIds'],
+      },
+    },
+    run: async (i) => {
+      const ids = [...new Set((i.variantIds as string[] | undefined) ?? [])]
+      if (!ids.length) return { removed: 0, error: 'Name the variants to remove.' }
+      const vs = await db.productVariant.findMany({
+        where: { id: { in: ids } },
+        select: {
+          id: true, size: true, shopifyVariantId: true, onHandQty: true,
+          product: { select: { name: true } }, colorway: { select: { customerName: true } },
+          _count: { select: { events: true, poLines: true, runLines: true, snapshots: true, stylistStock: true } },
+        },
+      })
+      const missing = ids.filter((id) => !vs.some((v) => v.id === id))
+      if (missing.length) return { removed: 0, error: `No variant ${missing.join(', ')}. Nothing was removed.` }
+      const { variantRemovalProblem } = await import('@/lib/size-rename')
+      const label = (v: (typeof vs)[number]) => [v.product.name, v.colorway?.customerName, v.size].filter(Boolean).join(' / ')
+      const problems = vs.map((v) => variantRemovalProblem({ label: label(v), shopifyVariantId: v.shopifyVariantId, onHandQty: v.onHandQty === null ? null : Number(v.onHandQty), counts: v._count })).filter(Boolean)
+      if (problems.length) return { removed: 0, error: `Nothing was removed. ${problems.join(' ')}` }
+      const r = await db.productVariant.deleteMany({
+        where: {
+          id: { in: ids }, shopifyVariantId: null,
+          events: { none: {} }, poLines: { none: {} }, runLines: { none: {} }, snapshots: { none: {} }, stylistStock: { none: {} },
+        },
+      })
+      return { removed: r.count, tellTheUser: `Removed ${vs.map(label).join(', ')}.` }
     },
   },
 
@@ -3052,7 +3106,7 @@ export const TOOLS: Record<string, Tool> = {
           poNumber: str('The PO number, e.g. 2356'),
           depositPaidAt: str('ISO date the deposit went out'),
           orderedAt: str('ISO date the order was placed'),
-          expectedAt: str('ISO date it should arrive'),
+          expectedAt: str('ISO date it should arrive. "" clears it, when the date is TBD.'),
           receivedAt: str('ISO date it actually arrived'),
           status: { type: 'string', enum: ['DRAFT','SENT','PARTIALLY_RECEIVED','RECEIVED','CANCELLED'] },
           paymentTerms: str('Terms in plain words'),
@@ -3097,9 +3151,13 @@ export const TOOLS: Record<string, Tool> = {
         if (bad) return { error: bad }
       }
       const data: any = {}
+      const { poDate } = await import('@/lib/po-date')
       for (const [k, v] of Object.entries(rest)) {
         if (v === undefined || v === null) continue
-        data[k] = /At$/.test(k) ? new Date(String(v) + 'T12:00:00-07:00') : v
+        if (!/At$/.test(k)) { data[k] = v; continue }
+        const d = poDate(v)
+        if (!d.ok) return { error: `${k}: ${d.error}` }
+        data[k] = d.value
       }
       // Marking it sent by hand is a send: a cut-and-sew line still needs its pattern.
       if (po.status === 'DRAFT' && data.status && data.status !== 'DRAFT' && data.status !== 'CANCELLED') {

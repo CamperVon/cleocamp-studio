@@ -2,6 +2,7 @@ import { isOutOfCredit, OUT_OF_CREDIT_TEXT } from './credit-text'
 import type Anthropic from '@anthropic-ai/sdk'
 import { classifyResult, completedWrites, diagnosticValue, resultChars, storedResult, type ToolOutcome } from './outcomes'
 import { newEmailOpenBudget, ONE_EMAIL_PER_TURN, type EmailOpenBudget } from '../email-lookup'
+import { unknownToolText } from './unknown-tool'
 import { chainKey, diagnosisOf, type CacheDiagnosis, type DiagnosticsChains, type PrefixHashes } from './cache-diagnostics'
 
 export type RequestUsage = {
@@ -240,7 +241,7 @@ export async function runLoop(opts: {
       let result: unknown
       let error: string | undefined
       try {
-        if (!allowed.has(u.name)) throw new Error('That tool is not available in this context.')
+        if (!allowed.has(u.name)) throw new Error(unknownToolText(u.name, opts.tools))
         // One whole email per Mouse turn, kept here rather than trusted to the
         // tool's description: a second open_email, in the same response, a
         // later round, or another loop of the same turn, is refused before it
