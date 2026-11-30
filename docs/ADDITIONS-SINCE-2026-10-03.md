@@ -990,6 +990,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/forward-email.ts` (`forwardSource`, `forwardSubject`, `forwardBody`, `forwardAttachments`), `lib/mouse/tools.ts` (`send_email`), `lib/mouse/prompt.ts`, `tests/forward-email.test.ts`.
 - **Needs:** email (Resend inbound and outbound).
 
+### Clearing a purchase order date, removing unused variants, sizes renamed in the materials list
+- **Problem:** four small gaps showed up on one day. Clearing an order's expected date with "" crashed on an invalid date, so a date nobody had set stayed on the order. Renaming a product's sizes left size-specific materials lines pointing at the old name. The assistant had no way to remove variants that should never have existed. And when it called an action name as if it were a tool, it was only told "not available", so it gave up.
+- **Change:** order dates go through `poDate`, which reads "" as clear and refuses anything that is not a date, in words. `rename_variant_sizes` renames matching materials lines in the same transaction, and refuses a rename that would make two lines for the same material and size. A new `remove_unused_variants` tool removes only variants with no Shopify link, no stock and nothing pointing at them, all or none. The runner's refusal for an unknown tool names the tool that has that action.
+- **Files:** `lib/po-date.ts`, `lib/size-rename.ts`, `lib/mouse/unknown-tool.ts`, `lib/mouse/runner.ts`, `lib/mouse/tools.ts` (`update_purchase_order`, `rename_variant_sizes`, `remove_unused_variants`), `lib/mouse/tool-kinds.ts`, `tests/po-date-and-sizes.test.ts`.
+- **Needs:** nothing.
+
 ---
 
 ## Setup notes for a new install

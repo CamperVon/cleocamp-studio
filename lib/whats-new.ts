@@ -314,6 +314,10 @@ export const WHATS_NEW: Update[] = [
     on: '2026-11-30',
     text: 'Mouse can now forward an email she received, PDFs and all. Ask in chat ("forward the Calamo invoice to Jane") and she shows you the draft with every attachment named before it goes.',
   },
+  {
+    on: '2026-11-30', path: '/chat',
+    text: 'Mouse can now clear a purchase order\'s arrival date when it is TBD, and remove sizes or colours that were made in the app but never used (like the Tutu\'s old L/XL). When sizes are renamed, any size-specific materials line is renamed with them.',
+  },
 ]
 
 /** The updates no earlier edition carried, oldest first. `earlier` is the text of past editions. Pure. */
