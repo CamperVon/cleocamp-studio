@@ -4151,13 +4151,18 @@ export const TOOLS: Record<string, Tool> = {
         'person talking to you, not something to guess at or say you cannot do. Read the ' +
         'message back before sending if the recipient or the content is at all uncertain; ' +
         'a sent email cannot be recalled. Replies come back to mouse@send.cleocamp.com, ' +
-        'which you read, so you will see the answer and should follow it up.',
+        'which you read, so you will see the answer and should follow it up. ' +
+        'To FORWARD an email you received (a vendor invoice, a PDF someone sent), pass its id as forward: ' +
+        'its text goes below your note under a "Forwarded message" header and every attachment it came with ' +
+        'is attached again, PDFs included. Subject defaults to "Fwd: <its subject>". Customer mail to ' +
+        'support@ cannot be forwarded here.',
       input_schema: {
         type: 'object',
         properties: {
           to: str('Recipient address. Use one you already hold for the vendor or person — never invent or guess an address.'),
           cc: str('Extra people to copy, comma-separated, if someone in the chat asked for it. Brandon is added automatically regardless.'),
-          subject: str('Subject line'),
+          subject: str('Subject line. When forwarding, leave out for "Fwd: <the original subject>".'),
+          forward: str('The id of a received email to forward, exactly as query_status "email" listed it. Its text and all its attachments go with this message. Your body is the note above it.'),
           body: str('The message. Plain text. Professional and straight — none of your studio voice goes outside. Sign off as "— Studio Mouse", never as Cleo Camp or as a person.'),
           attach: {
             type: 'array' as const,
@@ -4173,11 +4178,32 @@ export const TOOLS: Record<string, Tool> = {
               'reviewing it first. "Let me see a draft" means you never pass true on that turn.',
           },
         },
-        required: ['to', 'subject', 'body'],
+        required: ['to', 'body'],
       },
     },
     run: async (i) => {
       const to = String(i.to).trim()
+      // Forwarding a received email (30 Nov 2026). Settled first, so a bad id
+      // or customer mail is refused before anything else is checked.
+      const forwardId = typeof i.forward === 'string' && i.forward.trim() ? i.forward.trim() : null
+      let fwd: import('@/lib/forward-email').ForwardSource | null = null
+      if (forwardId) {
+        const { forwardSource } = await import('@/lib/forward-email')
+        const row = await db.inboundEmail.findUnique({
+          where: { id: forwardId },
+          select: { id: true, fromAddress: true, toAddress: true, subject: true, text: true, html: true, raw: true, receivedAt: true },
+        })
+        const got = forwardSource(row, forwardId)
+        if ('problem' in got) return { sent: false, reason: `${got.problem} Nothing was drafted or sent.` }
+        fwd = got
+      }
+      if (!fwd && !String(i.subject ?? '').trim()) {
+        return { sent: false, reason: 'A subject is needed. Nothing was drafted or sent.' }
+      }
+      if (fwd) {
+        const { forwardBody, forwardSubject } = await import('@/lib/forward-email')
+        i = { ...i, subject: String(i.subject ?? '').trim() || forwardSubject(fwd.row.subject), body: forwardBody(String(i.body ?? ''), fwd.row) }
+      }
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) {
         return { sent: false, reason: `"${to}" is not a valid email address. Ask for the right one rather than guessing.` }
       }
@@ -4279,6 +4305,7 @@ export const TOOLS: Record<string, Tool> = {
           subject: String(i.subject),
           body: String(i.body),
           ...(attachFiles.length ? { attached: attachFiles.map((f) => `${f.title} (${f.filename})`) } : {}),
+          ...(fwd ? { forwarding: { from: fwd.row.fromAddress, subject: fwd.row.subject ?? '(no subject)', attachments: fwd.attachmentNames } } : {}),
           tellTheUser:
             'Show this draft in full — recipient, cc, subject, body and any attachment by name — and wait to be told to ' +
             'send it. Call send_email again with confirmed: true only once a person has seen ' +
@@ -4294,12 +4321,20 @@ export const TOOLS: Record<string, Tool> = {
       if (attachFiles.length && attachments?.length !== attachFiles.length) {
         return { sent: false, reason: 'A file to attach is no longer in Files. Nothing was sent.' }
       }
+      let forwarded: Array<{ filename: string; content: Buffer }> = []
+      if (fwd) {
+        const { forwardAttachments } = await import('@/lib/forward-email')
+        const got = await forwardAttachments(fwd)
+        if ('problem' in got) return { sent: false, reason: `${got.problem} Nothing was sent.` }
+        forwarded = got.files
+      }
+      const allAttachments = [...(attachments ?? []), ...forwarded]
       const res = await sendEmail({
         to: [to],
         cc,
         subject: String(i.subject),
         text: String(i.body),
-        ...(attachments ? { attachments } : {}),
+        ...(allAttachments.length ? { attachments: allAttachments } : {}),
       })
       if (!res.sent) return { sent: false, reason: res.reason }
 
@@ -4316,6 +4351,7 @@ export const TOOLS: Record<string, Tool> = {
         to,
         cc,
         ...(attachFiles.length ? { attached: attachFiles.map((f) => f.title) } : {}),
+        ...(forwarded.length ? { forwardedAttachments: forwarded.map((f) => f.filename) } : {}),
         note: 'Replies come back to mouse@send.cleocamp.com, so you will read them.',
       }
     },
