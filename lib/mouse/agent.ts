@@ -882,7 +882,7 @@ export function madeRefs(r: Record<string, unknown> | undefined): string {
   return out.slice(0, 6).join('; ')
 }
 
-function actionsCarriedOut(toolCallsJson: unknown): string | null {
+export function actionsCarriedOut(toolCallsJson: unknown): string | null {
   if (!Array.isArray(toolCallsJson) || !toolCallsJson.length) return null
   const done = (toolCallsJson as Array<{ name?: string; status?: string; input?: Record<string, unknown>; result?: Record<string, unknown> }>)
     // A practice turn's stopped calls did nothing; replaying them as "carried
