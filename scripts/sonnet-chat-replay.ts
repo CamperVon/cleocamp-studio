@@ -110,7 +110,7 @@ async function main() {
   const client = new Anthropic({ maxRetries: 1 })
 
   const candidates = await db.chatMessage.findMany({
-    where: { role: 'USER', createdAt: { gte: FROM, lt: TO }, attachments: { none: {} }, thread: { NOT: { title: 'From Claude' } } },
+    where: { role: 'USER', createdAt: { gte: FROM, lt: TO }, attachments: { none: {} }, thread: { OR: [{ title: null }, { NOT: { title: 'From Claude' } }] } },
     select: { id: true, threadId: true, content: true, createdAt: true },
     orderBy: { createdAt: 'asc' },
   })
