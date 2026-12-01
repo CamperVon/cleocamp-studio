@@ -104,6 +104,9 @@ export function ownWords(message: string): { text: string; fromPageBox: boolean 
  * order Cleo tees?"), any "and" ("black and white tees"), or for following a
  * reply that asked something, and 95% of November's chat went to Opus.
  *
+ * A question mark is not needed (most November questions had none); without
+ * one, the words must hold no action word and nothing joined on.
+ *
  * Still Opus: more than one question, anything after the question mark,
  * "can you" / "please" and corrections (REQUEST_OR_CORRECTION, including any
  * "not"), "why" / "should" and other judgement, files, the Opus-only tools,
@@ -114,7 +117,8 @@ export function ownWords(message: string): { text: string; fromPageBox: boolean 
  */
 export function plainQuestion(text: string, lower: string): boolean {
   if (!text || text.length > 200 || /[\r\n]/.test(text)) return false
-  if ((text.match(/\?/g) ?? []).length !== 1 || !text.endsWith('?')) return false
+  const marks = (text.match(/\?/g) ?? []).length
+  if (marks > 1 || (marks === 1 && !text.endsWith('?'))) return false
   if (!/^[\x20-\x7e]+$/.test(text.replace(/[’‘]/g, "'"))) return false
   const words = lower.split(/[^a-z0-9'-]+/).filter(Boolean)
   if (words.length < 2 || !QUESTION_WORDS.has(words[0])) return false
@@ -122,6 +126,12 @@ export function plainQuestion(text: string, lower: string): boolean {
   if (JUDGEMENT.test(lower) || NEEDS_OPUS_TOOL.test(lower) || ASKS_EMAIL_BODY(lower)) return false
   const action = words.some((w) => ACTION_WORDS.has(w) || ACTION_WORDS.has(w.replace(/'s$/, '')))
   if (action && JOINED.test(lower)) return false
+  // Asked without a question mark ("what is our EIN", "how many tees are on
+  // the Wildes PO"), as most of November's questions were: no action word at
+  // all and nothing joined on, so it cannot be an instruction.
+  if (!marks && (action || JOINED.test(lower))) return false
+  // "do the 20 skirts" is an instruction; "do we have any size 4" is not.
+  if (!marks && words[0] === 'do' && !/^(we|you|they|i|she|he|it|any)$/.test(words[1])) return false
   return true
 }
 

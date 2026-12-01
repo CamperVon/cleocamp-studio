@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ownWords, routeChat, type RouteContext } from '../lib/mouse/route'
+import { ownWords, plainQuestion, routeChat, type RouteContext } from '../lib/mouse/route'
 
 // Synthetic wording throughout; nothing here is real data.
 const on: RouteContext = { enabled: true, source: 'chat', practice: false, hasAttachments: false, filesInHistory: false, lastReply: 'Done.' }
@@ -63,6 +63,12 @@ test('a plain question takes the read lane whatever words it uses (BC, 1 Dec 202
     "What's on order from Calamo?",
     'Do we have a tax id number?',
   ]) assert.deepEqual(routeChat(m, on), { lane: 'read', reason: 'plain-question' }, m)
+  // No question mark: still a question when nothing in it could be an instruction.
+  for (const m of ['what is our EIN', 'How many tees are on the Wildes PO', 'Does empire have any ripped cotton left']) {
+    assert.deepEqual(routeChat(m, on), { lane: 'read', reason: 'plain-question' }, m)
+  }
+  for (const m of ['how many came in, log them', 'what did we order and send it to Empire']) assert.equal(lane(m), 'opus', m)
+  assert.equal(plainQuestion('do the 20 skirts', 'do the 20 skirts'), false)
   // Mouse's last reply asked something: a question back is still a question.
   assert.equal(lane('Which colours are there?', { lastReply: 'Which colour did you mean?' }), 'read')
   // An answer to Mouse's question is a fact to record.
