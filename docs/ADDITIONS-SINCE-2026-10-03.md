@@ -996,6 +996,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/po-date.ts`, `lib/size-rename.ts`, `lib/mouse/unknown-tool.ts`, `lib/mouse/runner.ts`, `lib/mouse/tools.ts` (`update_purchase_order`, `rename_variant_sizes`, `remove_unused_variants`), `lib/mouse/tool-kinds.ts`, `tests/po-date-and-sizes.test.ts`.
 - **Needs:** nothing.
 
+### Plain questions go to the cheaper model
+- **Problem:** chat sends a question to the cheaper model only when it passes a strict word filter. Any action word used as a noun ("when do we next need to order tees?"), any "and", or a question that follows a reply asking something sent it to the expensive model. 95% of one month's chat went there. A replay of 21 real messages on both models found the cheaper one as good on questions and weaker on requests to change things.
+- **Change:** `plainQuestion` sends a single question, asked as a question, to the read lane whatever words it uses. These still go to the expensive model: more than one question, anything after the question mark, "can you"/"please", corrections, judgement words, files, the expensive-model-only tools (now including invoices and drafts), and an action word joined on with "and". The read lane runs at high effort (it was medium), as in the replay. A one-off replay script compares the two models in practice mode, with a toolless judge.
+- **Files:** `lib/mouse/route.ts` (`plainQuestion`, `NEEDS_OPUS_TOOL`), `lib/mouse/agent.ts` (`READ_LANE_EFFORT`, `actionsCarriedOut` exported), `scripts/sonnet-chat-replay.ts`, `tests/route.test.ts`, `tests/read-lane.test.ts`.
+- **Needs:** nothing (the read-lane switch `MOUSE_READ_LANE=1` must be on).
+
 ---
 
 ## Setup notes for a new install

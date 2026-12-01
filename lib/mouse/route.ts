@@ -1,12 +1,14 @@
 /**
  * Which model answers a chat turn (approved 7 Oct 2026, behind
- * MOUSE_READ_LANE, off by default). Opus at high effort is the default and
+ * MOUSE_READ_LANE, off by default; widened to every plain question by BC,
+ * 1 Dec 2026, see plainQuestion). Opus at high effort is the default and
  * the answer to any doubt. Only a short, plain, single question with nothing
  * in it that could be a request to act, a fact to record, a correction or a
- * call for judgement goes to the read lane: Sonnet at medium effort with
+ * call for judgement goes to the read lane: Sonnet with
  * look-up tools only (lib/mouse/agent.ts READ_LANE_TOOLS). Code decides, no
- * model. Deliberately harsh: "Is the Calamo PO paid?" goes to Opus because of
- * "paid". That costs money, never safety.
+ * model. Until 1 Dec 2026 deliberately harsh ("Is the Calamo PO paid?" went
+ * to Opus because of "paid"); a plain question now goes to the read lane
+ * whatever words it uses.
  */
 
 export type Lane = 'opus' | 'read'
@@ -64,7 +66,7 @@ const JUDGEMENT = /\b(why|should|recommend\w*|suggest\w*|plan\w*|best|compare\w*
  * the tool (8 Oct 2026). "file" is already an action word. An email's
  * whole text (open_email) is ASKS_EMAIL_BODY below.
  */
-export const NEEDS_OPUS_TOOL = /\b(pdfs?|photos?|pictures?|images?|attachments?|scans?|spec sheets?|colou?r cards?|tech packs?|draft orders?|payment links?|invoice links?|checkout links?|muse|stylist (?:inventory|stock)|line ?sheets?|patterns?)\b/
+export const NEEDS_OPUS_TOOL = /\b(pdfs?|photos?|pictures?|images?|attachments?|scans?|spec sheets?|colou?r cards?|tech packs?|draft orders?|drafts?|unsent|invoices?|payment links?|invoice links?|checkout links?|muse|stylist (?:inventory|stock)|line ?sheets?|patterns?)\b/
 
 /**
  * Asking what an email says: its wording, not whether it came (9 Oct 2026).
@@ -93,6 +95,36 @@ export function ownWords(message: string): { text: string; fromPageBox: boolean 
   return { text: t.trim(), fromPageBox: !!box }
 }
 
+/**
+ * One plain question, asked as a question (BC, 1 Dec 2026, after a replay of
+ * 21 real November messages on both models: Sonnet matched Opus on questions
+ * and fell short on requests to change things; "yes" to sending questions to
+ * Sonnet and keeping changes on Opus). Until then a question was refused the
+ * read lane for any action word used as a noun ("When do we next need to
+ * order Cleo tees?"), any "and" ("black and white tees"), or for following a
+ * reply that asked something, and 95% of November's chat went to Opus.
+ *
+ * Still Opus: more than one question, anything after the question mark,
+ * "can you" / "please" and corrections (REQUEST_OR_CORRECTION, including any
+ * "not"), "why" / "should" and other judgement, files, the Opus-only tools,
+ * an email's wording, and an action word joined on with "and" ("what's the
+ * count and log 2 more?"). The read lane itself is unchanged: look-up tools
+ * only, and it hands the turn to Opus when the person is telling it a fact
+ * or it cannot fully answer (lib/mouse/agent.ts whyOpus). Pure.
+ */
+export function plainQuestion(text: string, lower: string): boolean {
+  if (!text || text.length > 200 || /[\r\n]/.test(text)) return false
+  if ((text.match(/\?/g) ?? []).length !== 1 || !text.endsWith('?')) return false
+  if (!/^[\x20-\x7e]+$/.test(text.replace(/[’‘]/g, "'"))) return false
+  const words = lower.split(/[^a-z0-9'-]+/).filter(Boolean)
+  if (words.length < 2 || !QUESTION_WORDS.has(words[0])) return false
+  if (REQUEST_OR_CORRECTION.some((r) => r.test(lower))) return false
+  if (JUDGEMENT.test(lower) || NEEDS_OPUS_TOOL.test(lower) || ASKS_EMAIL_BODY(lower)) return false
+  const action = words.some((w) => ACTION_WORDS.has(w) || ACTION_WORDS.has(w.replace(/'s$/, '')))
+  if (action && JOINED.test(lower)) return false
+  return true
+}
+
 /** Which lane a chat turn takes, and the first rule that decided it. Pure. */
 export function routeChat(message: string, ctx: RouteContext): Route {
   const opus = (reason: string): Route => ({ lane: 'opus', reason })
@@ -105,6 +137,7 @@ export function routeChat(message: string, ctx: RouteContext): Route {
   const { text, fromPageBox } = ownWords(message)
   const lower = text.toLowerCase().replace(/[’‘]/g, "'")
   if (OVERRIDE.test(lower)) return opus('override')
+  if (!fromPageBox && plainQuestion(text, lower)) return { lane: 'read', reason: 'plain-question' }
   // Mouse asked something last time: this is probably the answer, which is a fact to record.
   if (ctx.lastReply && ctx.lastReply.includes('?')) return opus('after-question')
   // A page's box is for notes to Mouse.

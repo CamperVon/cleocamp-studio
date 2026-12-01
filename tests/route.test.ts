@@ -19,7 +19,8 @@ test('must go to Opus: actions, facts, answers, joined requests, overrides, judg
     ['Clarifying: newsprint is not used with the tees.'],
     ['How many skirts do we have? also log 2 more'],
     ["What's on PO 2391 and can you mark it received?"],
-    ['Is the Calamo PO paid?'],
+    ["What's the count and log 2 more?"],
+    ['Is it 12, not 10?'],
     ['Think hard: how many tees for October?'],
     ["use opus, what's the lead time at Empire?"],
     ["Can you check what Antonio's owes us?"],
@@ -39,17 +40,33 @@ test('must go to Opus: actions, facts, answers, joined requests, overrides, judg
   for (const [m, ctx] of opus) assert.equal(lane(m, ctx), 'opus', m)
 })
 
-test('irregular action forms go to Opus: paid, sent, received, made, bought, gave, used', () => {
+test('irregular action forms go to Opus when they are not asked as a plain question', () => {
   const cases: Array<[string, string]> = [
-    ['Is the Calamo PO paid?', 'verb:paid'],
-    ['Has the PO been sent?', 'verb:sent'],
-    ['Was PO 2391 received?', 'verb:received'],
-    ['Where is the Bateau handle made?', 'verb:made'],
-    ['What was bought from Calamo?', 'verb:bought'],
-    ['Who gave the stylist the belt?', 'verb:gave'],
-    ['Which tees used the newsprint?', 'verb:used'],
+    ['Calamo PO paid', 'verb:paid'],
+    ['The PO has been sent', 'verb:sent'],
+    ['PO 2391 received in full', 'verb:received'],
+    ['Bateau handle made at Empire', 'verb:made'],
+    ['What was bought from Calamo', 'verb:bought'],
+    ['the stylist was given the belt', 'verb:given'],
+    ['Which tees used the newsprint', 'verb:used'],
   ]
   for (const [m, reason] of cases) assert.deepEqual(routeChat(m, on), { lane: 'opus', reason }, m)
+})
+
+test('a plain question takes the read lane whatever words it uses (BC, 1 Dec 2026)', () => {
+  for (const m of [
+    'Is the Calamo PO paid?',
+    'Has the PO been sent?',
+    'Was PO 2391 received?',
+    'When do we next need to order Cleo tees?',
+    'How many black and white tees do we have?',
+    "What's on order from Calamo?",
+    'Do we have a tax id number?',
+  ]) assert.deepEqual(routeChat(m, on), { lane: 'read', reason: 'plain-question' }, m)
+  // Mouse's last reply asked something: a question back is still a question.
+  assert.equal(lane('Which colours are there?', { lastReply: 'Which colour did you mean?' }), 'read')
+  // An answer to Mouse's question is a fact to record.
+  assert.equal(lane('the aqua one', { lastReply: 'Which colour did you mean?' }), 'opus')
 })
 
 test('plain look-up questions may take the read lane', () => {
@@ -63,13 +80,12 @@ test('plain look-up questions may take the read lane', () => {
     'Who sews the Cleo Bag?',
     'Is the Story Dress in stock in size 1?',
     '[Cleo, owner] How many skirts are at the studio?',
-  ]) assert.deepEqual(routeChat(m, on), { lane: 'read', reason: 'read-eligible' }, m)
+  ]) assert.deepEqual(routeChat(m, on), { lane: 'read', reason: 'plain-question' }, m)
 })
 
 test('known, accepted cases where a plain question still goes to Opus (costs money, never safety)', () => {
-  assert.equal(routeChat("What's on order from Calamo?", on).reason, 'verb:order')
-  assert.equal(routeChat("What's in Files for Calamo?", on).reason, 'verb:files')
   assert.equal(routeChat('Which vendors have no email on file?', on).lane, 'opus')
+  assert.equal(routeChat('Are the photos on Shopify?', on).lane, 'opus')
 })
 
 test('only interactive chat, with the switch on, outside practice, can use the read lane', () => {

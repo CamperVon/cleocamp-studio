@@ -753,7 +753,9 @@ export function readLaneGuard(lane: 'read' | undefined, name: string): null {
 }
 
 export const READ_LANE_MODEL = BACKGROUND_MODEL
-export const READ_LANE_EFFORT = 'medium' as const
+// High since 1 Dec 2026: the replay BC approved the wider read lane on ran
+// Sonnet at high effort, and that is what was shown to match Opus on questions.
+export const READ_LANE_EFFORT = 'high' as const
 export const OPUS_ESCALATE = '[[OPUS]]'
 
 const READ_LANE_RULES =
@@ -882,7 +884,7 @@ export function madeRefs(r: Record<string, unknown> | undefined): string {
   return out.slice(0, 6).join('; ')
 }
 
-function actionsCarriedOut(toolCallsJson: unknown): string | null {
+export function actionsCarriedOut(toolCallsJson: unknown): string | null {
   if (!Array.isArray(toolCallsJson) || !toolCallsJson.length) return null
   const done = (toolCallsJson as Array<{ name?: string; status?: string; input?: Record<string, unknown>; result?: Record<string, unknown> }>)
     // A practice turn's stopped calls did nothing; replaying them as "carried
