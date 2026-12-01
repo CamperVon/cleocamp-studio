@@ -318,6 +318,10 @@ export const WHATS_NEW: Update[] = [
     on: '2026-11-30', path: '/chat',
     text: 'Mouse can now clear a purchase order\'s arrival date when it is TBD, and remove sizes or colours that were made in the app but never used (like the Tutu\'s old L/XL). When sizes are renamed, any size-specific materials line is renamed with them.',
   },
+  {
+    on: '2026-12-01',
+    text: 'Plain questions to Mouse ("how many Bean Bags are left?", "is the Calamo PO paid?") are now answered by a faster, cheaper model, usually in about 10 seconds. Anything that asks her to change, add or send something still goes to the full model, as before.',
+  },
 ]
 
 /** The updates no earlier edition carried, oldest first. `earlier` is the text of past editions. Pure. */

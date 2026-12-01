@@ -69,7 +69,7 @@ test('an attempt that stands is the reply, and Opus is not called', async () => 
   const r = await readLaneTurn('read-eligible', async () => sonnet('There are 11 skirts at the studio.'), async () => { called = true; return opusReply })
   assert.equal(called, false)
   assert.equal(r.text, 'There are 11 skirts at the studio.')
-  assert.deepEqual(r.usage.route, { lane: 'read', reason: 'read-eligible', model: 'claude-sonnet-5-5', effort: 'medium' })
+  assert.deepEqual(r.usage.route, { lane: 'read', reason: 'read-eligible', model: 'claude-sonnet-5-5', effort: 'high' })
 })
 
 test('the switch is off unless MOUSE_READ_LANE is exactly "1"', () => {
