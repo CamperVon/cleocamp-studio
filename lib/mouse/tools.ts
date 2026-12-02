@@ -3237,7 +3237,10 @@ export const TOOLS: Record<string, Tool> = {
         'the PDFs already sent are kept as they were. So after revising, say plainly ' +
         'that their copy is out of date and offer to send the revised one; do not send ' +
         'it unless asked. Never refuse a revision a person has asked for because the ' +
-        'order has gone out. Cancelled orders stay as they are.',
+        'order has gone out. Cancelled orders stay as they are. ' +
+        'addLines puts NEW lines on the same order (a size added to a sent order, ' +
+        'another colour): the number stays, so never draft a replacement order just ' +
+        'to add a line.',
       input_schema: {
         type: 'object',
         properties: {
@@ -3276,8 +3279,26 @@ export const TOOLS: Record<string, Tool> = {
               },
             },
           },
+          addLines: {
+            type: 'array' as const,
+            description: 'New lines to add to this same order, each naming exactly one of componentId, productVariantId or description, as on create_purchase_order.',
+            items: {
+              type: 'object' as const,
+              properties: {
+                componentId: str('Component id, for fabric or trim'),
+                productVariantId: str('Product variant id, for finished units'),
+                description: str('Written out, for something the catalogue does not hold yet'),
+                descriptionAlt: str('The same line in the document\'s second language, on a bilingual order'),
+                qty: num('Quantity'),
+                unit: str('Unit, e.g. "pcs", "yd"'),
+                unitAlt: str('The unit in the second language, on a bilingual order'),
+                unitCostCents: num('Price per unit in cents, if known'),
+              },
+              required: ['qty', 'unit'],
+            },
+          },
         },
-        required: ['poNumber', 'lines'],
+        required: ['poNumber'],
       },
     },
     run: async (i) => {
@@ -3301,13 +3322,19 @@ export const TOOLS: Record<string, Tool> = {
         }
       }
       const was: string[] = []
+      const changes = (Array.isArray(i.lines) ? i.lines : []) as any[]
+      const adds = (Array.isArray(i.addLines) ? i.addLines : []) as import('@/lib/po-new-line').NewPoLineInput[]
+      if (!changes.length && !adds.length) return { error: 'Give lines to change, addLines to add, or both.' }
 
       const results: string[] = []
       {
         const { centsProblem } = await import('@/lib/po-units')
-        for (const l of i.lines as Array<{ unitCostCents?: unknown } | null>) { const bad = centsProblem(l?.unitCostCents); if (bad) return { error: bad } }
+        for (const l of [...changes, ...adds] as Array<{ unitCostCents?: unknown } | null>) { const bad = centsProblem(l?.unitCostCents); if (bad) return { error: bad } }
+        const { newPoLineProblem } = await import('@/lib/po-new-line')
+        const bad = adds.map((l, n) => newPoLineProblem(l, n + 1)).find(Boolean)
+        if (bad) return { error: `${bad} Nothing was changed.` }
       }
-      for (const l of i.lines as any[]) {
+      for (const l of changes) {
         // Line number first. Matching a line by its exact free text failed three
         // times in a row on PO 2370 — Studio Mouse could not see the document
         // and had to ask Brandon to type the wording back, which is the system
@@ -3381,6 +3408,23 @@ export const TOOLS: Record<string, Tool> = {
         }
         await db.purchaseOrderLine.update({ where: { id: existing.id }, data })
         results.push(`updated ${named}`)
+      }
+
+      if (adds.length) {
+        const { newPoLineData } = await import('@/lib/po-new-line')
+        const compIds = adds.map((l) => l.componentId).filter((x): x is string => !!x)
+        const varIds = adds.map((l) => l.productVariantId).filter((x): x is string => !!x)
+        const [comps, vars] = await Promise.all([
+          compIds.length ? db.component.findMany({ where: { id: { in: compIds } }, select: { id: true, unitCostCents: true } }) : [],
+          varIds.length ? db.productVariant.findMany({ where: { id: { in: varIds } }, select: { id: true } }) : [],
+        ])
+        const missing = [...compIds.filter((id) => !comps.some((c) => c.id === id)), ...varIds.filter((id) => !vars.some((v) => v.id === id))]
+        if (missing.length) return { error: `No component or variant ${missing.join(', ')}. ${results.length ? `Already done: ${results.join('; ')}. ` : ''}No line was added.` }
+        await db.purchaseOrderLine.createMany({
+          data: adds.map((l) => ({ purchaseOrderId: po.id, ...newPoLineData(l, comps.find((c) => c.id === l.componentId)?.unitCostCents ?? null) })),
+        })
+        results.push(`added ${adds.length} line${adds.length === 1 ? '' : 's'}`)
+        if (revising) was.push(`${adds.length} line${adds.length === 1 ? '' : 's'} added`)
       }
 
       let patternStop: string | null = null

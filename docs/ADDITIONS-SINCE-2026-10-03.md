@@ -1002,6 +1002,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/mouse/route.ts` (`plainQuestion`, `NEEDS_OPUS_TOOL`), `lib/mouse/agent.ts` (`READ_LANE_EFFORT`, `actionsCarriedOut` exported), `scripts/sonnet-chat-replay.ts`, `tests/route.test.ts`, `tests/read-lane.test.ts`.
 - **Needs:** nothing (the read-lane switch `MOUSE_READ_LANE=1` must be on).
 
+### Add lines to an existing purchase order
+- **Problem:** the line tool could only change lines that were already on an order. Adding a size to an order that had already gone out meant cancelling it and drafting a replacement, which gave the vendor a number they had never seen and left the old order's history on a cancelled record.
+- **Change:** `update_purchase_order_lines` takes `addLines`, in the same shape as a new order's lines (exactly one of component, variant or description, plus a quantity and unit). On a sent order this goes through the existing revision path: `revisingSentOrder` is required, the lines are frozen like the others, and "N lines added" goes into the internal revision note. A component line falls back to the component's own cost; a finished unit never gets a guessed price. Everything is checked before anything is written.
+- **Files:** `lib/po-new-line.ts`, `lib/mouse/tools.ts` (`update_purchase_order_lines`), `tests/po-new-line.test.ts`.
+- **Needs:** nothing.
+
 ---
 
 ## Setup notes for a new install

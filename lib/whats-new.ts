@@ -322,6 +322,10 @@ export const WHATS_NEW: Update[] = [
     on: '2026-12-01',
     text: 'Plain questions to Mouse ("how many Bean Bags are left?", "is the Calamo PO paid?") are now answered by a faster, cheaper model, usually in about 10 seconds. Anything that asks her to change, add or send something still goes to the full model, as before.',
   },
+  {
+    on: '2026-12-02', path: '/purchase-orders',
+    text: 'Mouse can now add a line to a purchase order that has already gone out, like a new size, and the order keeps its number. Before, she had to cancel it and draft a replacement with a new number.',
+  },
 ]
 
 /** The updates no earlier edition carried, oldest first. `earlier` is the text of past editions. Pure. */
