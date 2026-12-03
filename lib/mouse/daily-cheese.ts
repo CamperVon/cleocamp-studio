@@ -197,6 +197,16 @@ export async function buildDailyCheeseItems(): Promise<Item[]> {
     out.push({ on, tag: urgentNoDate ? 'URGENT' : tag(on, today), sentence, href: `${APP}/items#rec-${i.id}`, from: { day: isoDay(on), source: 'todo', text: i.title } })
   }
 
+  // Stock running low, from the forecast's own alerts (lib/forecast.ts), so
+  // the email and Home never disagree. Until 3 Dec 2026 these lived on Home
+  // only, and the Champagne Bean Bag sold out without the team hearing it
+  // (BC: "I thought she was already doing this"). A snoozed alert stays out.
+  const stockAlerts = await db.alert.findMany({
+    where: { resolved: false, OR: [{ dedupeKey: { startsWith: 'thin:' } }, { dedupeKey: { startsWith: 'order:' } }] },
+    orderBy: { createdAt: 'asc' },
+  })
+  for (const a of stockAlerts) out.push(stockItem(a, today))
+
   // Wholesale boxes nobody marked as shipped (Brandon, 25 Oct 2026: Cosimo's
   // first order went out and sat two weeks unmarked, so stock looked higher
   // than it was). Paid orders only, a week old; each box is marked as it goes.
@@ -263,6 +273,26 @@ export async function buildDailyCheeseItems(): Promise<Item[]> {
     })
   }
   return out
+}
+
+/**
+ * One Cheese line for a stock alert. Pure. `thin:<productId>` is a size
+ * running low, `order:<id>` a whole product or component to reorder soon.
+ */
+export function stockItem(a: { dedupeKey: string; severity: string; message: string }, today: Date): Item {
+  const [kind, id] = a.dedupeKey.split(':')
+  const urgent = a.severity === 'URGENT'
+  // A component's forecast note reads "Using ... a day"; a product's "Selling".
+  const href = kind === 'order' && a.message.includes(' Using ')
+    ? `${APP}/components#rec-${id}`
+    : `${APP}/products#rec-${id}`
+  return {
+    on: today,
+    tag: kind === 'order' ? 'REORDER' : urgent ? 'RESTOCK' : 'LOW',
+    sentence: a.message,
+    href,
+    from: { day: isoDay(today), source: 'todo', text: a.message.slice(0, 60) },
+  }
 }
 
 export function escapeHtml(s: string): string {

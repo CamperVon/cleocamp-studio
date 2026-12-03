@@ -326,6 +326,10 @@ export const WHATS_NEW: Update[] = [
     on: '2026-12-02', path: '/purchase-orders',
     text: 'Mouse can now add a line to a purchase order that has already gone out, like a new size, and the order keeps its number. Before, she had to cancel it and draft a replacement with a new number.',
   },
+  {
+    on: '2026-12-03', path: '/products',
+    text: 'Mouse now warns about a size or colour running low about a month before it is too late to restock, using how fast it sells and how long a new run takes, and those warnings are in this email every morning until it is restocked. Steady slow sellers like the Champagne Bean Bag count now too.',
+  },
 ]
 
 /** The updates no earlier edition carried, oldest first. `earlier` is the text of past editions. Pure. */

@@ -1008,6 +1008,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/po-new-line.ts`, `lib/mouse/tools.ts` (`update_purchase_order_lines`), `tests/po-new-line.test.ts`.
 - **Needs:** nothing.
 
+### Low-stock warnings a month ahead, size by size, in the morning email
+- **Problem:** a steady slow seller (about 3 a month) sold out with no warning. The size-by-size check had a floor of 3 a month on a rate weighted to the last fortnight, so one quiet month dropped it out right as it ran down. It only fired once stock was already inside the restock lead time, so any warning came too late to act on. It skipped products the pooled forecast could not judge (a missing count or lead time), and sizes with no sales in the last 56 days because they were sold out. And the warnings only showed on the home page, not in the daily email.
+- **Change:** the per-size pace is the higher of the weighted recent rate and the flat 90-day rate (`shopPace`), with a floor of 2 a month. A size is flagged once its stock plus what is on order lasts less than its lead time plus `HEADS_UP_DAYS` (30): WARNING while there is still time, URGENT inside the lead time. It runs before the pooled forecast's early exits. Stock below zero (pre-sale) reads as "sold out with N on pre-order". Open `thin:` and `order:` alerts become lines in the daily email (`stockItem`), linking to the product or component; snoozed ones stay out.
+- **Files:** `lib/forecast.ts` (`thinVariants`, `shopPace`, `thinAlert`, `thinText`, `recomputeForecasts`, `refreshForecastsAndAlerts`), `lib/mouse/daily-cheese.ts` (`stockItem`), `tests/forecast-thin.test.ts`.
+- **Needs:** Shopify (sales history) and email (the daily email).
+
 ---
 
 ## Setup notes for a new install

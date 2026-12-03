@@ -33,34 +33,68 @@ export type Blocked = { reason: string }
  * plenty of the others: Cleo Tee Black 2 and 3 (1 Nov 2026) and You Dress
  * Black 2 and 3 (17 Nov 2026, 4 left of each, selling about 9 a month, out
  * in weeks while the dress "had" 103 and an order date in January). Jane
- * spotted the second by eye. A variant counts when it sells at least about
- * three a month in the shop (slower ones, retired sizes and one-off wholesale
- * colours are noise) and its own stock
- * plus what is on order for it will not last the product's whole lead time
- * (or 30 days, when there is no lead time). Thinnest first.
+ * spotted the second by eye.
+ *
+ * Then the Champagne Bean Bag (BC, 3 Dec 2026: "We are out of champagne bean
+ * bags ... I thought she was already doing this"). It sold about 3 a month
+ * in the shop and nothing ever warned, for three reasons, each fixed here:
+ * - The floor was 3 a month on a rate weighted to the last fortnight, so one
+ *   quiet September dropped a steady seller below it right as it ran down.
+ *   The rate is now the higher of that and the flat 90-day pace (the caller
+ *   passes it), and the floor is 2 a month.
+ * - The window was the lead time alone, so a size only showed once it was
+ *   already too late to restock. It now opens HEADS_UP_DAYS earlier: a
+ *   WARNING while there is still time to order, URGENT inside the lead time.
+ * - The warnings only sat on Home. They now go in the Daily Cheese too.
+ * Slower ones, retired sizes and one-off wholesale colours are still noise.
+ * Stock below zero (a pre-sale) counts as none left. Thinnest first.
  */
-export const THIN_MIN_RATE = 0.1
+export const THIN_MIN_RATE = 2 / 30
+export const HEADS_UP_DAYS = 30
 export function thinVariants(
   variants: Array<{ id: string; label: string; onHand: number | null; ratePerDay: number; incoming: number }>,
   leadDays: number | null,
-): Array<{ id: string; label: string; onHand: number; daysLeft: number; perMonth: number }> {
-  const window = leadDays && leadDays > 0 ? leadDays : 30
+): Array<{ id: string; label: string; onHand: number; daysLeft: number; perMonth: number; urgent: boolean }> {
+  const lead = leadDays && leadDays > 0 ? leadDays : 30
   return variants
     .filter((v) => v.onHand !== null && v.ratePerDay >= THIN_MIN_RATE)
-    .map((v) => ({ id: v.id, label: v.label, onHand: v.onHand as number, daysLeft: Math.max(0, ((v.onHand as number) + v.incoming) / v.ratePerDay), perMonth: Math.round(v.ratePerDay * 30) }))
-    .filter((v) => v.daysLeft < window)
+    .map((v) => {
+      const daysLeft = Math.max(0, ((v.onHand as number) + v.incoming) / v.ratePerDay)
+      return { id: v.id, label: v.label, onHand: v.onHand as number, daysLeft, perMonth: Math.round(v.ratePerDay * 30), urgent: daysLeft <= lead }
+    })
+    .filter((v) => v.daysLeft < lead + HEADS_UP_DAYS)
     .sort((a, b) => a.daysLeft - b.daysLeft)
+}
+
+/**
+ * The pace a size sells at, for thinVariants: the higher of the recent
+ * weighted rate and the flat 90-day one, so a quiet fortnight does not hide
+ * a steady seller. Pure.
+ */
+export function shopPace(rows: Array<{ date: Date; unitsSold: number }>, now = Date.now()): number {
+  const since = now - 90 * DAY
+  const flat = rows.filter((r) => r.date.getTime() >= since && r.date.getTime() < now).reduce((n, r) => n + r.unitsSold, 0) / 90
+  return Math.max(ratePerDay(rows, now), flat)
 }
 
 /** One line for a note or alert: "Black / 2: 4 left, about 9 a month, out in about 2 weeks". Pure. */
 export function thinText(v: { label: string; onHand: number; daysLeft: number; perMonth: number }): string {
   const when = v.daysLeft < 1 ? 'out now' : v.daysLeft < 14 ? `out in about ${Math.round(v.daysLeft)} days` : `out in about ${Math.round(v.daysLeft / 7)} weeks`
-  return `${v.label}: ${v.onHand} left, about ${v.perMonth} a month, ${when}`
+  const left = v.onHand < 0 ? `sold out with ${-v.onHand} on pre-order` : v.onHand === 0 ? 'sold out' : `${v.onHand} left`
+  return `${v.label}: ${left}, about ${v.perMonth} a month${v.daysLeft < 1 ? '' : `, ${when}`}`
+}
+
+/** The alert for a product's thin sizes: what to do, then the lines. Pure. */
+export function thinAlert(name: string, thin: Array<{ label: string; onHand: number; daysLeft: number; perMonth: number; urgent: boolean }>): string {
+  const lines = thin.slice(0, 4).map(thinText).join('; ')
+  const more = thin.length > 4 ? ` (and ${thin.length - 4} more)` : ''
+  return thin.some((t) => t.urgent)
+    ? `${name} is running out by size: ${lines}${more}. A new run takes longer than that, so decide on a restock now.`
+    : `${name} is getting low by size: ${lines}${more}. There is still time to restock if it is ordered in the next few weeks.`
 }
 
 /** Weighted mean units per day. Last two weeks count triple, weeks three and four double. */
-export function ratePerDay(rows: Array<{ date: Date; unitsSold: number }>): number {
-  const now = Date.now()
+export function ratePerDay(rows: Array<{ date: Date; unitsSold: number }>, now = Date.now()): number {
   let num = 0
   let den = 0
   for (let d = 0; d < 56; d++) {
@@ -130,7 +164,8 @@ export async function recomputeForecasts() {
   // Before anything reads incomingQty — which this function, and the component
   // cover it computes, both do.
   await deriveIncomingQty()
-  const since = laMidnight(56)
+  // 90 days for the size-by-size pace (shopPace); ratePerDay itself reads only the last 56.
+  const since = laMidnight(90)
   const [products, components, sales, movements, openPos, dyeHouses] = await Promise.all([
     db.product.findMany({
       where: { status: { in: ['ACTIVE', 'SAMPLING'] } },
@@ -171,7 +206,7 @@ export async function recomputeForecasts() {
   // The size-by-size check reads shop sales only: one wholesale shipment of a
   // made-to-order colour (Cannellini, Espresso) is not a steady rate of sale.
   const shopRate = new Map<string, number>()
-  for (const [id, rows] of salesByVariant) shopRate.set(id, ratePerDay(rows))
+  for (const [id, rows] of salesByVariant) shopRate.set(id, shopPace(rows))
   // Wholesale and gifts are demand too.
   for (const m of movements) {
     if (!m.productVariantId) continue
@@ -216,7 +251,7 @@ export async function recomputeForecasts() {
   }
 
   await db.forecastResult.deleteMany({})
-  const results: Array<{ kind: 'product' | 'component'; id: string; name: string; note: string; blocked?: string; stockout?: Date; orderBy?: Date; thin?: ReturnType<typeof thinVariants> }> = []
+  const results: Array<{ kind: 'product' | 'component'; id: string; name: string; note: string; blocked?: string; stockout?: Date; orderBy?: Date; thin?: ReturnType<typeof thinVariants>; thinOnly?: boolean }> = []
 
   // ── Products ──────────────────────────────────────────────
   const productDemand = new Map<string, number>() // units/day needing production
@@ -230,24 +265,6 @@ export async function recomputeForecasts() {
       (n, v) => (v.onHandQty === null ? n : n + Number(v.onHandQty)), 0)
     const anyUnknown = p.variants.some((v) => v.onHandQty === null)
 
-    if (rate <= 0) continue
-    productDemand.set(p.id, rate)
-
-    if (anyUnknown) {
-      results.push({ kind: 'product', id: p.id, name: p.name,
-        note: `Selling about ${rate.toFixed(1)} a day.`,
-        blocked: 'Some variants have no count, so days of cover cannot be worked out.' })
-      continue
-    }
-
-    const onOrder = incoming.get(p.id) ?? { qty: 0, due: null }
-    // Pieces kept back for stylist pulls are on the shelf but not for sale
-    // (Brandon, 28 Sept 2026: 40 Cleo Tees), so cover runs out when the rest do.
-    const reserve = Math.min(p.stylistReserveQty ?? 0, onHand)
-    const sellable = onHand - reserve
-    const daysLeft = (sellable + onOrder.qty) / rate
-    const stockout = new Date(Date.now() + daysLeft * DAY)
-
     // Chain: components must arrive, then be made, then — for a colourway
     // that goes to an external dye house rather than being matched in-house
     // — dyed. Colorway.dyeHouseName is the signal (Colorway.inHouseMatch
@@ -260,14 +277,10 @@ export async function recomputeForecasts() {
     const missingLead = p.bomLines.some((b) => b.component.leadTimeDays === null)
     const needsDyeing = p.colorways.some((c) => c.active && c.dyeHouseName && !c.inHouseMatch)
     const dye = needsDyeing ? dyeLeadDays : 0
-    if (p.productionLeadTimeDays === null) {
-      results.push({ kind: 'product', id: p.id, name: p.name, stockout,
-        note: `About ${(daysLeft / 7).toFixed(1)} weeks of cover at ${rate.toFixed(1)} a day.`,
-        blocked: 'No production lead time, so there is no date by which to order.' })
-      continue
-    }
-    const totalLead = compLead + p.productionLeadTimeDays + dye
-    const orderBy = new Date(stockout.getTime() - totalLead * DAY)
+    // Size by size first, so a product the pooled forecast cannot judge (a
+    // count missing, no production lead time) still warns about a size
+    // running out. Champagne Bean Bag, 3 Dec 2026.
+    const totalLead = p.productionLeadTimeDays === null ? null : compLead + p.productionLeadTimeDays + dye
     const thin = thinVariants(p.variants.map((v) => ({
       id: v.id,
       label: [v.colorway?.customerName, v.size].filter(Boolean).join(' / ') || 'One size',
@@ -275,6 +288,38 @@ export async function recomputeForecasts() {
       ratePerDay: shopRate.get(v.id) ?? 0,
       incoming: incomingByVariant.get(v.id) ?? 0,
     })), totalLead)
+
+    // Nothing selling lately in the pooled 56-day sense, but a size that
+    // sold steadily until it ran out still has to be said (it sells nothing
+    // while it is out, which is exactly when it matters).
+    if (rate <= 0) {
+      if (thin.length) results.push({ kind: 'product', id: p.id, name: p.name, note: '', thin, thinOnly: true })
+      continue
+    }
+    productDemand.set(p.id, rate)
+
+    if (anyUnknown) {
+      results.push({ kind: 'product', id: p.id, name: p.name,
+        note: `Selling about ${rate.toFixed(1)} a day.`,
+        blocked: 'Some variants have no count, so days of cover cannot be worked out.', thin })
+      continue
+    }
+
+    const onOrder = incoming.get(p.id) ?? { qty: 0, due: null }
+    // Pieces kept back for stylist pulls are on the shelf but not for sale
+    // (Brandon, 28 Sept 2026: 40 Cleo Tees), so cover runs out when the rest do.
+    const reserve = Math.min(p.stylistReserveQty ?? 0, onHand)
+    const sellable = onHand - reserve
+    const daysLeft = (sellable + onOrder.qty) / rate
+    const stockout = new Date(Date.now() + daysLeft * DAY)
+
+    if (p.productionLeadTimeDays === null) {
+      results.push({ kind: 'product', id: p.id, name: p.name, stockout,
+        note: `About ${(daysLeft / 7).toFixed(1)} weeks of cover at ${rate.toFixed(1)} a day.`,
+        blocked: 'No production lead time, so there is no date by which to order.', thin })
+      continue
+    }
+    const orderBy = new Date(stockout.getTime() - totalLead! * DAY)
     results.push({
       kind: 'product', id: p.id, name: p.name, stockout, orderBy, thin,
       note:
@@ -289,7 +334,7 @@ export async function recomputeForecasts() {
         `, so start by then.` +
         (missingLead ? ' One component has no lead time, so this may be optimistic.' : '') +
         (needsDyeing && dyeHouseMissingLead ? ' The dye house has no lead time on file, so this may be optimistic.' : '') +
-        (thin.length ? ` But by size, these run out before a new run could land (${totalLead}d): ${thin.slice(0, 4).map(thinText).join('; ')}.` : ''),
+        (thin.length ? ` But by size, these run low before or soon after a new run could land (${totalLead}d): ${thin.slice(0, 4).map(thinText).join('; ')}.` : ''),
     })
   }
 
@@ -366,6 +411,7 @@ export async function recomputeForecasts() {
   }
 
   for (const r of results) {
+    if (r.thinOnly) continue
     await db.forecastResult.create({
       data: {
         productId: r.kind === 'product' ? r.id : null,
@@ -436,12 +482,12 @@ export async function refreshForecastsAndAlerts(): Promise<{
     }
   }
 
-  // A size or colour running out while the product as a whole looks fine.
+  // A size or colour running out while the product as a whole looks fine,
+  // raised a month before it is too late to restock (HEADS_UP_DAYS), URGENT
+  // once inside the lead time.
   for (const r of results) {
     if (r.kind !== 'product' || !r.thin?.length) continue
-    const soonest = r.thin[0].daysLeft
-    await raise(`thin:${r.id}`, soonest <= 14 ? 'URGENT' : 'WARNING',
-      `${r.name} is running out by size: ${r.thin.slice(0, 4).map(thinText).join('; ')}. A new run takes longer than that.`)
+    await raise(`thin:${r.id}`, r.thin.some((t) => t.urgent) ? 'URGENT' : 'WARNING', thinAlert(r.name, r.thin))
   }
 
   for (const f of forecasts) {
