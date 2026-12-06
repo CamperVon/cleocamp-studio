@@ -330,6 +330,10 @@ export const WHATS_NEW: Update[] = [
     on: '2026-12-03', path: '/products',
     text: 'Mouse now warns about a size or colour running low about a month before it is too late to restock, using how fast it sells and how long a new run takes, and those warnings are in this email every morning until it is restocked. Steady slow sellers like the Champagne Bean Bag count now too.',
   },
+  {
+    on: '2026-12-07', path: '/',
+    text: 'This email is shorter: three things to do first, each with its deadline, and everything else folded under Later. To-dos open three weeks or more leave the email, and Mouse asks on Home whether each is still needed. Keep one and it comes back.',
+  },
 ]
 
 /** The updates no earlier edition carried, oldest first. `earlier` is the text of past editions. Pure. */

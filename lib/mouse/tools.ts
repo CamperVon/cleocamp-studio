@@ -1069,7 +1069,10 @@ export const TOOLS: Record<string, Tool> = {
     def: {
       name: 'create_todo',
       description:
-        'Record something a person needs to do, optionally by a date. SET entityType and ' +
+        'Record something a person needs to do, optionally by a date. Start the title with ' +
+        'what to do, a verb ("Pay Devon\'s invoice", "Collect the Tutus from Staples"), and put ' +
+        'whose it is first when it is one person\'s ("Jane: collect ..."): the Daily Cheese shows ' +
+        'it that way. SET entityType and ' +
         'entityId whenever it is about a specific product, vendor or order — that is the ' +
         'only way it reaches that product\'s row on Products in production; a todo with no ' +
         'entity only ever shows on the general items list, however product-specific its title. ' +

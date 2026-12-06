@@ -388,6 +388,14 @@ export async function GET(req: NextRequest) {
     return suggestDuplicateCloses()
   })
 
+  // ── 7d. Every night: to-dos open 3+ weeks asked "still needed?" on Home ──
+  // Code only. They leave the Daily Cheese until kept (lib/mouse/tidy.ts).
+  await step('stillNeeded', async () => {
+    if (dryRun) return { skipped: 'dry run' }
+    const { suggestStaleCloses } = await import('@/lib/mouse/tidy')
+    return suggestStaleCloses()
+  })
+
   // ── 8. Clear old content nobody needs kept ────────────────
   // A cheap no-op most nights — see lib/mouse/storage-cleanup.ts for the
   // ~60-day gate. dryRun previews counts without touching anything, same as

@@ -82,6 +82,22 @@ export function findSame<T extends { title: string }>(title: string, open: T[]):
   return open.find((o) => sameThing(title, o.title)) ?? null
 }
 
+/**
+ * Whether a line is about this PO's delivery: it names the PO, or (naming no
+ * PO at all) every word of the PO's own line, the vendor and each product.
+ * Friday 4 Dec 2026's Cheese said "collect the first 21 Tutus from Staples"
+ * and "PO 2424 (Staples, Tutu) is due today" as two lines. Needs two such
+ * words, so a PO with no products named ("this order") never matches. Pure.
+ */
+export function coversPo(text: string, po: { text: string; poNumber?: string }): boolean {
+  if (!po.poNumber) return false
+  const named = [...refs(text)].filter((r) => r.startsWith('po-'))
+  if (named.length) return named.includes(`po-${po.poNumber}`)
+  const need = [...keyWords(po.text)].filter((w) => w !== 'po' && w !== po.poNumber)
+  const have = keyWords(text)
+  return need.length >= 2 && need.every((w) => have.has(w))
+}
+
 export type ListLine = { day: string; source: 'po' | 'run' | 'calendar' | 'todo'; text: string; poNumber?: string }
 
 /**
@@ -100,8 +116,8 @@ export function sameDayRepeats(lines: ListLine[]): Set<number> {
       if (i === j || drop.has(i) || drop.has(j)) continue
       const [a, b] = [lines[i], lines[j]]
       if (a.day !== b.day) continue
-      // b is a PO's own due line, and a names that PO.
-      if (b.source === 'po' && a.source !== 'po' && b.poNumber && refs(a.text).has(`po-${b.poNumber}`)) { drop.add(j); continue }
+      // b is a PO's own due line, and a names that PO, or its vendor and products.
+      if (b.source === 'po' && a.source !== 'po' && coversPo(a.text, b)) { drop.add(j); continue }
       if (a.source === 'po' || b.source === 'po') continue
       const same = a.source === 'todo' && b.source === 'todo' ? sameThing(a.text, b.text) : sameEventSameDay(a.text, b.text)
       if (same && (rank[a.source] < rank[b.source] || (rank[a.source] === rank[b.source] && i < j))) drop.add(j)

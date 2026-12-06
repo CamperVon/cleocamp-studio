@@ -3,6 +3,7 @@ import { revalidatePath } from 'next/cache'
 import { db } from '@/lib/db'
 import { runAgent } from '@/lib/mouse/agent'
 import { requireComplete } from '@/lib/mouse/runner'
+import { STILL_NEEDED } from '@/lib/mouse/daily-cheese'
 
 /**
  * Answering a question should do two things: close it, and apply whatever the
@@ -104,7 +105,12 @@ export async function closeSuggested(id: string): Promise<void> {
   if (!i || i.resolved || !i.closeSuggestion) return
   await db.actionItem.update({
     where: { id },
-    data: { resolved: true, resolvedAt: new Date(), resolutionNote: `Closed on Mouse's weekly review, confirmed by ${who.name}: ${i.closeSuggestion}` },
+    data: {
+      resolved: true, resolvedAt: new Date(),
+      resolutionNote: i.closeSuggestion.endsWith(STILL_NEEDED)
+        ? `No longer needed, said ${who.name} when Mouse asked. ${i.closeSuggestion.replace(STILL_NEEDED, '').trim()}`
+        : `Closed on Mouse's weekly review, confirmed by ${who.name}: ${i.closeSuggestion}`,
+    },
   })
   refresh()
 }
@@ -119,7 +125,8 @@ export async function keepOpen(id: string): Promise<void> {
 export async function closeAllSuggested(): Promise<void> {
   const who = await signedIn()
   if (!who) return
-  const items = await db.actionItem.findMany({ where: { resolved: false, closeSuggestion: { not: null } } })
+  // "Still needed?" is asked one by one; Close all is for what looks done.
+  const items = await db.actionItem.findMany({ where: { resolved: false, closeSuggestion: { not: null }, NOT: { closeSuggestion: { endsWith: STILL_NEEDED } } } })
   const now = new Date()
   for (const i of items) {
     await db.actionItem.update({

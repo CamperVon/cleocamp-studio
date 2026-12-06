@@ -123,3 +123,33 @@ export async function suggestDuplicateCloses(): Promise<{ suggested: number }> {
   }
   return { suggested }
 }
+
+/**
+ * Every night, no model: a to-do open three weeks or more whose date has
+ * passed (or that never had one) gets asked "still needed?" on Home, and
+ * leaves the Daily Cheese until a person taps Keep (it comes back, and is
+ * not asked again for a month) or Close. Brandon, 6 Dec 2026, approving the
+ * slimmer Cheese: the 4 Dec edition carried eight to-dos over three weeks
+ * old, the oldest two months, every morning. Asking is all it does.
+ */
+export const STALE_DAYS = 21
+
+export async function suggestStaleCloses(now = new Date()): Promise<{ suggested: number }> {
+  const { STILL_NEEDED } = await import('@/lib/mouse/daily-cheese')
+  const { laMidnight } = await import('@/lib/dates')
+  const monthAgo = new Date(now.getTime() - 30 * 864e5)
+  const items = await db.actionItem.findMany({
+    where: {
+      resolved: false, kind: 'TODO', closeSuggestion: null,
+      createdAt: { lt: new Date(now.getTime() - STALE_DAYS * 864e5) },
+      OR: [{ dueDate: null }, { dueDate: { lt: laMidnight(0) } }],
+      AND: [{ OR: [{ keptOpenAt: null }, { keptOpenAt: { lt: monthAgo } }] }],
+    },
+    select: { id: true, createdAt: true },
+  })
+  for (const i of items) {
+    const since = i.createdAt.toLocaleDateString('en-GB', { timeZone: 'America/Los_Angeles', day: 'numeric', month: 'short' })
+    await db.actionItem.update({ where: { id: i.id }, data: { closeSuggestion: `Open since ${since}. ${STILL_NEEDED}`, closeSuggestedAt: now } })
+  }
+  return { suggested: items.length }
+}

@@ -2,6 +2,7 @@ import { db } from '@/lib/db'
 import { Page, Card, Empty } from '@/app/ui/primitives'
 import { ItemRow } from '@/app/ui/item-row'
 import { SuggestedCloses } from '@/app/ui/suggested-closes'
+import { STILL_NEEDED } from '@/lib/mouse/daily-cheese'
 import { packageGap } from '@/lib/gap'
 import { GapCard } from '@/app/ui/gap-card'
 import { PageChat } from '@/app/ui/page-chat'
@@ -40,7 +41,11 @@ export default async function Items() {
       <PageChat page="ToDo" placeholder="Something to do…" />
       <SuggestedCloses
         showReview
-        items={open.filter((i) => i.closeSuggestion).map((i) => ({ id: i.id, title: i.title, why: i.closeSuggestion! }))}
+        items={open.filter((i) => i.closeSuggestion && !i.closeSuggestion.endsWith(STILL_NEEDED)).map((i) => ({ id: i.id, title: i.title, why: i.closeSuggestion! }))}
+      />
+      <SuggestedCloses
+        heading="Still needed?" closeAll={false}
+        items={open.filter((i) => i.closeSuggestion?.endsWith(STILL_NEEDED)).map((i) => ({ id: i.id, title: i.title, why: i.closeSuggestion! }))}
       />
 
       {/* The same tappable rows as Home, not a printout of them: answer or

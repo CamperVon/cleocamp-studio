@@ -2,7 +2,7 @@ import { db } from '@/lib/db'
 import { laMidnight } from '@/lib/dates'
 import { quoteOfTheDay } from '@/lib/quotes'
 import { URGENT_WINDOW_DAYS } from '@/lib/production-view'
-import { sameDayRepeats, type ListLine } from '@/lib/mouse/dupes'
+import { coversPo, sameDayRepeats, type ListLine } from '@/lib/mouse/dupes'
 
 /**
  * The Daily Cheese — Cleo, 17 Sept 2026, after workshopping it turn by turn:
@@ -32,7 +32,20 @@ const DAY = 864e5
  */
 export const APP = 'https://admin.cleocamp.com'
 
-type Item = { on: Date; tag: string; sentence: string; href?: string; from?: ListLine }
+/**
+ * One thing that may need someone. `sentence` is the old one-line form, kept
+ * for the plain-text fallbacks; `title` is the verb-first line for the top
+ * three, `brief` the short form for "Later", `note` the line under a top one.
+ */
+export type Kind = 'support' | 'po' | 'run' | 'calendar' | 'todo' | 'stock' | 'wholesale'
+export type Item = {
+  on: Date; tag: string; sentence: string; href?: string; from?: ListLine
+  kind?: Kind; title?: string; brief?: string; note?: string; who?: string
+  /** Urgent with no date, or a todo about a delivery: ranks with what is due today. */
+  pressing?: boolean
+  /** For a stock line: the soonest order-by date, if any. */
+  orderBy?: Date
+}
 
 /**
  * The "New" block at the top of an edition: changes to the app no earlier
@@ -88,6 +101,191 @@ function duePhrase(on: Date, today: Date): string {
 
 const period = (s: string) => (/[.!?]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`)
 
+// ── Short forms ──────────────────────────────────────────────
+
+/** "Jane: collect the Tutus" → who "Jane", rest "Collect the Tutus". Names only the team's. Pure. */
+export function splitWho(title: string): { who?: string; rest: string } {
+  const m = title.match(/^((?:Cleo|Jane|Brandon)(?:(?:,\s*|\s+and\s+|\s*&\s*)(?:Cleo|Jane|Brandon))*)\s*:\s*(.+)$/)
+  if (!m) return { rest: title.trim() }
+  const rest = m[2].trim()
+  return { who: m[1], rest: rest.charAt(0).toUpperCase() + rest.slice(1) }
+}
+
+// Verbs (and a few openers) a to-do starts with: lower-cased when it sits mid-line in "Later".
+const VERBS = new Set(`after before when once add ask book call cancel chase check collect confirm decide drop email find fix follow get give log make mark order
+pay pick post pull reorder resolve return say send ship sign tell update upload write`.split(/\s+/))
+
+/** A title as it reads after a semicolon: verbs lower-cased, names left alone, no full stop. Pure. */
+export function midLine(s: string): string {
+  const t = s.trim().replace(/[.]$/, '')
+  const first = t.split(/\s/)[0]
+  return VERBS.has(first.toLowerCase()) ? first.toLowerCase() + t.slice(first.length) : t
+}
+
+const SHORT_DATE = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' })
+const DAY_MONTH = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' })
+/** "Tue 8 Dec". */
+const shortDate = (d: Date) => SHORT_DATE.format(new Date(isoDay(d) + 'T00:00:00Z')).replace(',', '')
+/** "8 Dec". */
+const dayMonth = (d: Date) => DAY_MONTH.format(new Date(isoDay(d) + 'T00:00:00Z'))
+
+/** The deadline on a line: "Today", "Tomorrow", "By Tue 8 Dec", "5 days late". Pure. */
+export function whenLabel(i: Pick<Item, 'on' | 'tag' | 'kind' | 'orderBy'>, today: Date): string {
+  if (i.tag === 'URGENT') return 'Urgent'
+  if (i.tag === 'DRAFT') return 'Draft'
+  if (i.kind === 'support' || i.kind === 'wholesale') return 'Today'
+  if (i.kind === 'stock') return i.orderBy && i.orderBy >= today ? `By ${shortDate(i.orderBy)}` : 'This week'
+  const late = daysLate(i.on, today)
+  if (late >= 2) return `${late} days late`
+  if (late >= 0) return 'Today'
+  if (late === -1) return 'Tomorrow'
+  return `By ${shortDate(i.on)}`
+}
+
+/** "3 wks", "2 months". Pure. */
+export function ageLabel(days: number): string {
+  return days >= 60 ? `${Math.round(days / 30)} months` : `${Math.max(1, Math.round(days / 7))} wks`
+}
+
+// ── Stock: every restock and reorder warning as one line ─────
+
+/**
+ * Friday 4 Dec 2026 carried nine stock lines, and Bean Bag, You Dress and
+ * Boy Belt each twice: once as "running out by size", once as "order by".
+ * One decision, one line: which products, the soonest order-by date, the
+ * soonest size to run out, and what is already sold out. Read from the
+ * alerts' own fixed wording (lib/forecast.ts thinAlert, thinText and the
+ * "Order X by" line), so it says nothing the forecast did not. Pure.
+ */
+export function stockSummary(alerts: Array<{ dedupeKey: string; severity: string; message: string }>, today: Date): Item | null {
+  if (!alerts.length) return null
+  const names: string[] = []
+  const add = (n: string) => { if (!names.includes(n)) names.push(n) }
+  const orders: Array<{ name: string; by: Date }> = []
+  const soldOut: string[] = []
+  let soonest: { label: string; days: number } | null = null
+  let urgent = false
+  for (const a of alerts) {
+    if (a.severity === 'URGENT') urgent = true
+    const order = a.message.match(/^Order (.+?) by (\d{4}-\d{2}-\d{2})\./)
+    if (order) { add(order[1]); orders.push({ name: order[1], by: new Date(order[2] + 'T00:00:00Z') }); continue }
+    const thin = a.message.match(/^(.+?) is (?:running out|getting low) by size: (.+?)(?: \(and \d+ more\))?\. (?:A new run|There is still time)/)
+    if (!thin) { add(a.message.split(/[.:]/)[0].slice(0, 60)); continue }
+    add(thin[1])
+    for (const part of thin[2].split('; ')) {
+      const [label, rest = ''] = part.split(/: ([^]*)/)
+      // A one-colour product's only size is its colour: "Cleo Bag — Silver", not "Cleo Bag — Silver Silver".
+      const what = thin[1].endsWith(label) ? thin[1] : `${thin[1]} ${label}`
+      if (/^sold out/.test(rest)) { if (!soldOut.includes(what)) soldOut.push(what); continue }
+      const d = rest.match(/out in about (\d+) (days|weeks)/)
+      if (d) {
+        const days = Number(d[1]) * (d[2] === 'weeks' ? 7 : 1)
+        if (!soonest || days < soonest.days) soonest = { label: what, days }
+      }
+    }
+  }
+  const ahead = orders.filter((o) => o.by >= today).sort((a, b) => a.by.getTime() - b.by.getTime())
+  const passed = orders.filter((o) => o.by < today).map((o) => o.name)
+  const sentences: string[] = []
+  if (ahead.length) {
+    sentences.push(`${ahead[0].name} needs ordering by ${dayMonth(ahead[0].by)}` +
+      ahead.slice(1, 3).map((o) => ` and ${o.name} by ${dayMonth(o.by)}`).join('') + '.')
+  }
+  if (passed.length) sentences.push(`The order-by date has passed for ${listAnd(upTo(passed, 3))}.`)
+  if (soonest) sentences.push(`${soonest.label} runs out in about ${soonest.days < 14 ? `${soonest.days} days` : `${Math.round(soonest.days / 7)} weeks`}.`)
+  if (soldOut.length) sentences.push(`Sold out: ${listAnd(upTo(soldOut, 4))}.`)
+  const n = names.length
+  return {
+    on: ahead[0]?.by ?? today,
+    tag: urgent ? 'RESTOCK' : 'LOW',
+    kind: 'stock',
+    orderBy: ahead[0]?.by,
+    pressing: urgent || (!!ahead[0] && daysLate(ahead[0].by, today) >= -7),
+    title: n === 1 ? `Decide on a restock for ${names[0]}` : `Decide restocks for ${n} products`,
+    brief: listAnd(upTo(names, 5)),
+    note: sentences.join(' '),
+    sentence: `${n === 1 ? `Decide on a restock for ${names[0]}` : `Decide restocks for ${n} products: ${listAnd(names)}`}. ${sentences.join(' ')}`.trim(),
+    href: `${APP}/products`,
+  }
+}
+
+/** The first n, then "3 more" as the last item. */
+const upTo = (xs: string[], n: number) => xs.length > n ? [...xs.slice(0, n), `${xs.length - n} more`] : xs
+const listAnd = (xs: string[]) => xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`
+
+// ── Ranking: three first, the rest folded ───────────────────
+
+/**
+ * Brandon, 6 Dec 2026: "the daily cheese is getting cluttered ... the todos
+ * are getting muddy and too many." He approved a mockup with three to-dos on
+ * top, each a verb and a deadline, and the rest folded into one line per
+ * kind. The three are picked in a fixed order, never by judgement:
+ * customers waiting; then anything urgent, or a delivery or a stock line due
+ * today or tomorrow; then restocks whose order-by date is inside a week;
+ * then other things due today or tomorrow; then late deliveries, newest
+ * first; then late to-dos, newest first; then what is coming up.
+ */
+export const TOP = 3
+
+function tier(i: Item, today: Date): number {
+  const late = daysLate(i.on, today)
+  const soon = late >= -1 && late <= 1
+  const delivery = i.kind === 'po' || i.kind === 'run' || i.kind === 'wholesale'
+  if (i.kind === 'support') return 0
+  if (i.kind === 'stock') return i.pressing ? 2 : 6
+  if (i.tag === 'URGENT' || (soon && (delivery || i.pressing))) return 1
+  if (soon) return 3
+  if (delivery && (late >= 2 || i.tag === 'DRAFT')) return 4
+  if (late >= 2) return 5
+  return 6
+}
+
+export type Arranged = {
+  top: Item[]
+  later: Array<{ label: string; items: Item[] }>
+}
+
+/** The three on top and the rest by kind. Pure. */
+export function arrange(items: Item[], today: Date): Arranged {
+  const ranked = items
+    .map((i, n) => ({ i, n, t: tier(i, today) }))
+    .sort((a, b) => a.t - b.t ||
+      // A forgotten draft after deliveries that are actually late.
+      Number(a.i.tag === 'DRAFT') - Number(b.i.tag === 'DRAFT') ||
+      // Late things newest first: the one that slipped yesterday is still live.
+      ((a.t === 4 || a.t === 5) ? b.i.on.getTime() - a.i.on.getTime() : a.i.on.getTime() - b.i.on.getTime()) ||
+      a.n - b.n)
+    .map((x) => x.i)
+  const top = ranked.slice(0, TOP)
+  const rest = ranked.slice(TOP)
+  const isLate = (i: Item) => daysLate(i.on, today) >= 2 && i.tag !== 'URGENT'
+  const delivery = (i: Item) => i.kind === 'po' || i.kind === 'run' || i.kind === 'wholesale'
+  const comingUp = rest.filter((i) => i.kind !== 'stock' && (!isLate(i) || i.kind === 'support') && i.tag !== 'DRAFT')
+  const allToday = comingUp.every((i) => daysLate(i.on, today) >= 0 || i.tag === 'URGENT')
+  const groups = [
+    { label: allToday ? 'Also due today' : 'Coming up', items: comingUp },
+    { label: 'Restocks', items: rest.filter((i) => i.kind === 'stock') },
+    { label: 'Late deliveries', items: rest.filter((i) => delivery(i) && (isLate(i) || i.tag === 'DRAFT')) },
+    { label: 'Past due, newest first', items: rest.filter((i) => !delivery(i) && i.kind !== 'stock' && isLate(i)) },
+  ]
+  return { top, later: groups.filter((g) => g.items.length) }
+}
+
+/** The line under the date. Fixed wording. Pure. */
+export function headline(top: number, later: number): string {
+  if (!top) return 'Nothing needs you today.'
+  return `${top} to do first.${later ? ` ${later} more can wait.` : ' That is all.'}`
+}
+
+// ── Gathering ────────────────────────────────────────────────
+
+/**
+ * The suffix on a "still needed?" suggestion (lib/mouse/tidy.ts
+ * suggestStaleCloses). A to-do carrying it is out of the Cheese until a
+ * person keeps it, and listed once under "Still needed?".
+ */
+export const STILL_NEEDED = 'Still needed?'
+
 export async function buildDailyCheeseItems(): Promise<Item[]> {
   const today = laMidnight(0)
   const cutoff = laMidnight(-URGENT_WINDOW_DAYS)
@@ -107,7 +305,8 @@ export async function buildDailyCheeseItems(): Promise<Item[]> {
     // A three-day window, same as everything else that's "red" — a calendar
     // entry further out isn't today's problem yet.
     db.calendarEvent.findMany({ where: { date: { gte: today, lte: cutoff } } }),
-    db.actionItem.findMany({ where: { resolved: false, kind: 'TODO' } }),
+    // A to-do asked about as "still needed?" waits for its tap on Home instead.
+    db.actionItem.findMany({ where: { resolved: false, kind: 'TODO', NOT: { closeSuggestion: { endsWith: STILL_NEEDED } } } }),
   ])
 
   const out: Item[] = []
@@ -119,12 +318,10 @@ export async function buildDailyCheeseItems(): Promise<Item[]> {
     const dueSoon = !!po.expectedAt && po.expectedAt >= today && po.expectedAt <= cutoff
     // A draft is a normal working state, not a fault. Brandon, 18 Sept 2026:
     // "Sometimes they are going to be drafts for a minute as they are being
-    // reviewed internally." Every draft used to appear here the morning after
-    // it was written, told to justify itself — PO 2378 was eight hours old and
-    // already on the list. A draft earns a mention once it has sat long enough
-    // to look forgotten rather than in progress, on the same three days
-    // everything else here uses. A draft whose own expected date is close is
-    // still caught by dueSoon above, whatever its age.
+    // reviewed internally." A draft earns a mention once it has sat long
+    // enough to look forgotten rather than in progress, on the same three
+    // days everything else here uses. A draft whose own expected date is
+    // close is still caught by dueSoon above, whatever its age.
     const staleDraft = po.status === 'DRAFT' && daysLate(po.createdAt, today) >= URGENT_WINDOW_DAYS
     if (!isPast && !dueSoon && !staleDraft) continue
 
@@ -133,55 +330,64 @@ export async function buildDailyCheeseItems(): Promise<Item[]> {
     const products = [...new Set(po.lines.map((l) => l.productVariant?.product.name).filter(Boolean))] as string[]
     const what = products.length ? products.join(', ') : 'this order'
     const on = po.expectedAt ?? po.orderedAt ?? today
-
+    const late = isPast && isReallyOverdue(on, today)
     const sentence = staleDraft
       ? `PO ${po.poNumber} (${po.vendor.name}, ${what}) has been a draft since ` +
         `${po.createdAt.toISOString().slice(0, 10)} and has not gone out.`
-      : isPast && isReallyOverdue(on, today)
+      : late
         ? `PO ${po.poNumber} (${po.vendor.name}, ${what}) is overdue. Confirm when it will ship.`
         : `PO ${po.poNumber} (${po.vendor.name}, ${what}). ${duePhrase(on, today)} Confirm it is on track.`
-
-    out.push({ on, tag: staleDraft ? 'DRAFT' : tag(on, today), sentence, href: `${APP}/po/${encodeURIComponent(po.poNumber)}`, from: { day: isoDay(on), source: 'po', text: `PO ${po.poNumber} ${po.vendor.name} ${what}`, poNumber: po.poNumber } })
+    const named = products.length ? ` (${what})` : ''
+    out.push({
+      on, tag: staleDraft ? 'DRAFT' : tag(on, today), sentence, kind: 'po',
+      title: staleDraft ? `Send or drop draft PO ${po.poNumber} to ${po.vendor.name}${named}`
+        : late ? `Chase PO ${po.poNumber} from ${po.vendor.name}${named}`
+          : `Check PO ${po.poNumber} from ${po.vendor.name} is on track${named}`,
+      brief: `PO ${po.poNumber} ${po.vendor.name}${products.length ? `, ${what}` : ''}${staleDraft ? `, still a draft since ${dayMonth(po.createdAt)}` : ''}`,
+      href: `${APP}/po/${encodeURIComponent(po.poNumber)}`,
+      from: { day: isoDay(on), source: 'po', text: `PO ${po.poNumber} ${po.vendor.name} ${what}`, poNumber: po.poNumber },
+    })
   }
 
   // ── Runs at a maker ───────────────────────────────────────
   // Skip a run whose product is already covered by a red order above — a
   // run finishing and its cut-and-sew PO coming due are usually the same
-  // shipment told twice, which is exactly the laundry-list problem the
-  // three Cleo Bag colourways surfaced in the mockup.
+  // shipment told twice.
   for (const r of runs) {
     if (!r.expectedReadyAt || coveredProductIds.has(r.productId)) continue
     const isPast = r.expectedReadyAt < today
     const dueSoon = r.expectedReadyAt >= today && r.expectedReadyAt <= cutoff
     if (!isPast && !dueSoon) continue
     const vendor = r.vendor?.name ?? 'the maker'
-    const sentence = isPast && isReallyOverdue(r.expectedReadyAt, today)
+    const late = isPast && isReallyOverdue(r.expectedReadyAt, today)
+    const sentence = late
       ? `${r.product.name} at ${vendor} is overdue. Confirm when it will be ready.`
       : `${r.product.name} at ${vendor}. ${duePhrase(r.expectedReadyAt, today)} Confirm it is ready.`
-    out.push({ on: r.expectedReadyAt, tag: tag(r.expectedReadyAt, today), sentence, href: `${APP}/products#rec-${r.productId}`, from: { day: isoDay(r.expectedReadyAt), source: 'run', text: `${r.product.name} ${vendor}` } })
+    out.push({
+      on: r.expectedReadyAt, tag: tag(r.expectedReadyAt, today), sentence, kind: 'run',
+      title: late ? `Chase ${r.product.name} at ${vendor}` : `Check ${r.product.name} is ready at ${vendor}`,
+      brief: `${r.product.name} at ${vendor}`,
+      href: `${APP}/products#rec-${r.productId}`,
+      from: { day: isoDay(r.expectedReadyAt), source: 'run', text: `${r.product.name} ${vendor}` },
+    })
   }
 
   // ── Calendar — only when Jane is actually named ────────────
   // Cleo, 17 Sept: "don't pick up things from the calendar unless Jane is
-  // specifically mentioned. Jane is not on that call." A calendar entry is
-  // free text written for no one in particular; most of it isn't hers.
+  // specifically mentioned. Jane is not on that call."
   for (const e of events) {
     const mentionsJane = /\bjane\b/i.test(e.title) || (!!e.notes && /\bjane\b/i.test(e.notes))
     if (!mentionsJane) continue
     const sentence = `${period(e.title)} ${duePhrase(e.date, today)}`
+    const { who, rest } = splitWho(e.title)
     // The calendar lives on Home; there is no page per entry.
-    out.push({ on: e.date, tag: tag(e.date, today), sentence, href: `${APP}/`, from: { day: isoDay(e.date), source: 'calendar', text: e.title } })
+    out.push({ on: e.date, tag: tag(e.date, today), sentence, kind: 'calendar', title: rest.replace(/[.]$/, ''), who, href: `${APP}/`, from: { day: isoDay(e.date), source: 'calendar', text: e.title } })
   }
 
   // ── Todos ─────────────────────────────────────────────────
-  // Cleo, 17 Sept 2026, on a vendor price-confirmation todo that reached
-  // Jane: "Jane would never be confirming prices. So the staples mention is
-  // not the kind of thing to send to her." A todo scoped to a VENDOR is a
-  // pricing or relationship conversation, not a production or shipping
-  // task — that's Cleo and Brandon's to carry, on every edition of this
-  // report, not only Jane's. PRODUCT, PRODUCT_VARIANT, COMPONENT,
-  // PRODUCTION_RUN and PURCHASE_ORDER stay in; those are the actual
-  // shipping-and-manufacturing ground this report is scoped to.
+  // Cleo, 17 Sept 2026: a todo scoped to a VENDOR is a pricing or
+  // relationship conversation, not a production or shipping task — that's
+  // Cleo and Brandon's to carry, not this report's.
   for (const i of todos.filter((i) => i.entityType !== 'VENDOR')) {
     const isPast = !!i.dueDate && i.dueDate < today
     const window = laMidnight(-(i.remindDaysBefore ?? URGENT_WINDOW_DAYS))
@@ -194,18 +400,27 @@ export async function buildDailyCheeseItems(): Promise<Item[]> {
       : urgentNoDate
         ? `${period(i.title)} This is urgent.`
         : `${period(i.title)} ${duePhrase(i.dueDate!, today)}`
-    out.push({ on, tag: urgentNoDate ? 'URGENT' : tag(on, today), sentence, href: `${APP}/items#rec-${i.id}`, from: { day: isoDay(on), source: 'todo', text: i.title } })
+    const { who, rest } = splitWho(i.title)
+    out.push({
+      on, tag: urgentNoDate ? 'URGENT' : tag(on, today), sentence, kind: 'todo',
+      title: rest.replace(/[.]$/, ''), who,
+      pressing: i.urgent || ['PURCHASE_ORDER', 'PRODUCTION_RUN'].includes(i.entityType),
+      href: `${APP}/items#rec-${i.id}`,
+      from: { day: isoDay(on), source: 'todo', text: i.title },
+    })
   }
 
-  // Stock running low, from the forecast's own alerts (lib/forecast.ts), so
-  // the email and Home never disagree. Until 3 Dec 2026 these lived on Home
-  // only, and the Champagne Bean Bag sold out without the team hearing it
-  // (BC: "I thought she was already doing this"). A snoozed alert stays out.
-  const stockAlerts = await db.alert.findMany({
-    where: { resolved: false, OR: [{ dedupeKey: { startsWith: 'thin:' } }, { dedupeKey: { startsWith: 'order:' } }] },
-    orderBy: { createdAt: 'asc' },
-  })
-  for (const a of stockAlerts) out.push(stockItem(a, today))
+  // A PO coming due and the to-do to collect it are one delivery: keep the
+  // to-do, which says what to do, and say which PO it settles.
+  for (let p = out.length - 1; p >= 0; p--) {
+    const po = out[p]
+    if (po.kind !== 'po' || po.tag === 'DRAFT' || !po.from?.poNumber) continue
+    const by = out.find((t) => (t.kind === 'todo' || t.kind === 'calendar') && t.from!.day === po.from!.day && coversPo(t.from!.text, po.from!))
+    if (!by) continue
+    by.pressing = true
+    by.note = [by.note, `This is PO ${po.from.poNumber} coming due, so logging it in ticks off the PO too.`].filter(Boolean).join(' ')
+    out.splice(p, 1)
+  }
 
   // Wholesale boxes nobody marked as shipped (Brandon, 25 Oct 2026: Cosimo's
   // first order went out and sat two weeks unmarked, so stock looked higher
@@ -214,70 +429,85 @@ export async function buildDailyCheeseItems(): Promise<Item[]> {
   for (const o of await slowWholesaleShipments(7).catch(() => [])) {
     const when = new Date(o.createdAt).toLocaleDateString('en-US', { timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric' })
     out.push({
-      on: today, tag: 'SHIPPED?',
+      on: today, tag: 'SHIPPED?', kind: 'wholesale',
       sentence: `Wholesale order ${o.name}${o.customer ? ` (${o.customer})` : ''}, paid ${when}, has ${o.units} item${o.units === 1 ? '' : 's'} not marked shipped in Shopify${o.partly ? ' after part of it went' : ''}. If any went out, tell Mouse what was in the box.`,
+      title: `Mark wholesale order ${o.name} shipped in Shopify`,
+      note: `${o.customer ? `${o.customer}, paid` : 'Paid'} ${when}. ${o.units} item${o.units === 1 ? '' : 's'} not marked shipped${o.partly ? ' after part of it went' : ''}. If any went out, tell Mouse what was in the box.`,
+      brief: `wholesale ${o.name}${o.customer ? ` (${o.customer})` : ''} not marked shipped`,
       href: `https://admin.shopify.com/store/cleocamp/orders?query=${encodeURIComponent(o.name)}`,
       from: { day: isoDay(today), source: 'todo', text: `wholesale ${o.name} shipped` },
     })
   }
 
   // One event, one line (Brandon, 16 Oct 2026: "lots of doubled up todos").
-  // The White Cleo Tee pickup came as a todo, a calendar entry and PO 2360
-  // coming due, all on the same morning. lib/mouse/dupes.ts decides.
   const repeats = sameDayRepeats(out.map((i) => i.from!))
   for (let n = out.length - 1; n >= 0; n--) if (repeats.has(n)) out.splice(n, 1)
 
-  out.sort((a, b) => a.on.getTime() - b.on.getTime())
-
-  // Customer replies Mouse has drafted, waiting on a person's tap. First in
-  // the list: a customer is waiting on each one. Brandon, 24 Sept 2026.
-  const waiting = await db.supportCase.count({ where: { status: 'OPEN', category: { not: 'SPAM' }, draftReply: { not: null } } })
-  // The weekly review's suggestions (Monday), until someone taps them.
-  const looksDone = await db.actionItem.count({ where: { resolved: false, closeSuggestion: { not: null } } })
-  // Components on no product never show on Products and the forecast cannot
-  // count them (Brandon, 7 Oct 2026: "make sure this never happens again").
-  // A day's grace, so one added this afternoon is not a fault by morning.
-  const orphans = await db.component.count({
-    where: { active: true, offProducts: false, category: { not: 'PACKAGING' }, usedIn: { none: {} }, createdAt: { lt: new Date(Date.now() - DAY) } },
+  // Stock running low, from the forecast's own alerts (lib/forecast.ts), so
+  // the email and Home never disagree. Since 6 Dec 2026, one line for all of
+  // them. A snoozed alert stays out.
+  const stockAlerts = await db.alert.findMany({
+    where: { resolved: false, OR: [{ dedupeKey: { startsWith: 'thin:' } }, { dedupeKey: { startsWith: 'order:' } }] },
+    orderBy: { createdAt: 'asc' },
   })
-  if (orphans) {
-    out.unshift({
-      on: today, tag: 'SET UP',
-      sentence: `${orphans} component${orphans === 1 ? ' is' : 's are'} on no product, so ${orphans === 1 ? 'it does' : 'they do'} not show on Products. Say which product each goes into.`,
-      href: `${APP}/components`,
-    })
-  }
-  // The style system's loose ends (8 Oct 2026), as one line when there are
-  // any; the full list is on the Styles page and in Mouse's context.
-  const { styleReport } = await import('@/lib/style-report')
-  const styleLines = await styleReport().catch(() => [] as string[])
-  if (styleLines.length && !styleLines[0].startsWith('Style system: nothing')) {
-    out.unshift({
-      on: today, tag: 'STYLES',
-      sentence: `Style numbers: ${styleLines.length} thing${styleLines.length === 1 ? '' : 's'} to settle. ${styleLines[0]}`,
-      href: `${APP}/products`,
-    })
-  }
-  if (looksDone) {
-    out.unshift({
-      on: today, tag: 'TIDY',
-      sentence: `Mouse thinks ${looksDone} item${looksDone === 1 ? ' is' : 's are'} already done — one tap to close or keep each, on Home.`,
-      href: `${APP}/`,
-    })
-  }
+  const stock = stockSummary(stockAlerts, today)
+  if (stock) out.push(stock)
+
+  // Customer replies Mouse has drafted, waiting on a person's tap. Brandon,
+  // 24 Sept 2026: a customer is waiting on each one.
+  const waiting = await db.supportCase.count({ where: { status: 'OPEN', category: { not: 'SPAM' }, draftReply: { not: null } } })
   if (waiting) {
     out.unshift({
-      on: today, tag: 'SUPPORT',
+      on: today, tag: 'SUPPORT', kind: 'support',
       sentence: `${waiting} customer ${waiting === 1 ? 'reply is' : 'replies are'} drafted and waiting for a yes on the Support page.`,
+      title: `Say yes to ${waiting} customer ${waiting === 1 ? 'reply' : 'replies'}`,
+      note: waiting === 1 ? 'Mouse has drafted it. A customer is waiting on it.' : `Mouse has drafted each one. Customers are waiting on all ${waiting}.`,
+      brief: `${waiting} customer ${waiting === 1 ? 'reply' : 'replies'} to say yes to`,
       href: `${APP}/support`,
     })
   }
   return out
 }
 
+/** Housekeeping for the one "Tidy-up" line: none of it is anyone's job today. */
+export async function tidyUp(): Promise<Array<{ text: string; href: string }>> {
+  const out: Array<{ text: string; href: string }> = []
+  // The weekly review's suggestions (Monday) and duplicates, until someone taps them.
+  const looksDone = await db.actionItem.count({ where: { resolved: false, closeSuggestion: { not: null }, NOT: { closeSuggestion: { endsWith: STILL_NEEDED } } } })
+  if (looksDone) out.push({ text: `${looksDone} to-do${looksDone === 1 ? '' : 's'} Mouse thinks ${looksDone === 1 ? 'is' : 'are'} done`, href: `${APP}/` })
+  // Components on no product never show on Products and the forecast cannot
+  // count them (Brandon, 7 Oct 2026). A day's grace.
+  const orphans = await db.component.count({
+    where: { active: true, offProducts: false, category: { not: 'PACKAGING' }, usedIn: { none: {} }, createdAt: { lt: new Date(Date.now() - DAY) } },
+  })
+  if (orphans) out.push({ text: `${orphans} component${orphans === 1 ? '' : 's'} on no product`, href: `${APP}/components` })
+  // The style system's loose ends (8 Oct 2026); the full list is on Products.
+  const { styleReport } = await import('@/lib/style-report')
+  const styleLines = await styleReport().catch(() => [] as string[])
+  if (styleLines.length && !styleLines[0].startsWith('Style system: nothing')) {
+    out.push({ text: `${styleLines.length} style number${styleLines.length === 1 ? '' : 's'} to settle`, href: `${APP}/products` })
+  }
+  return out
+}
+
+/** The to-dos waiting on "still needed?", oldest first. */
+async function stillNeeded(today: Date): Promise<Array<{ text: string; age: string; href: string }>> {
+  const rows = await db.actionItem.findMany({
+    where: { resolved: false, closeSuggestion: { endsWith: STILL_NEEDED } },
+    orderBy: { createdAt: 'asc' }, select: { id: true, title: true, createdAt: true },
+  })
+  return rows.map((r) => ({
+    text: midLine(splitWho(r.title).rest),
+    age: ageLabel(Math.round((today.getTime() - r.createdAt.getTime()) / DAY)),
+    href: `${APP}/items#rec-${r.id}`,
+  }))
+}
+
 /**
  * One Cheese line for a stock alert. Pure. `thin:<productId>` is a size
  * running low, `order:<id>` a whole product or component to reorder soon.
+ * The Cheese itself now folds every alert into stockSummary; this stays for
+ * anything that lists them one by one.
  */
 export function stockItem(a: { dedupeKey: string; severity: string; message: string }, today: Date): Item {
   const [kind, id] = a.dedupeKey.split(':')
@@ -299,11 +529,123 @@ export function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
+const attr = (s: string) => escapeHtml(s).replace(/"/g, '&quot;')
+
 /** A line's sentence, as a link when it has somewhere to open. Pure. */
 export function sentenceHtml(i: Item): string {
   return i.href
-    ? `<a href="${escapeHtml(i.href).replace(/"/g, '&quot;')}" style="color:#3A342A;text-decoration:underline;text-decoration-color:#D9A79C;">${escapeHtml(i.sentence)}</a>`
+    ? `<a href="${attr(i.href)}" style="color:#3A342A;text-decoration:underline;text-decoration-color:#D9A79C;">${escapeHtml(i.sentence)}</a>`
     : escapeHtml(i.sentence)
+}
+
+/** A short phrase in "Later", linked. Pure. */
+const briefHtml = (i: Item) => {
+  const t = escapeHtml(midLine(i.brief ?? i.title ?? i.sentence))
+  return i.href ? `<a href="${attr(i.href)}" style="color:#3A342A;text-decoration:underline;text-decoration-color:#D9CFC0;">${t}</a>` : t
+}
+
+// ── The email ────────────────────────────────────────────────
+
+export type Edition = {
+  dateLabel: string
+  quote: { text: string; who: string }
+  arranged: Arranged
+  customers: string[]
+  stale: Array<{ text: string; age: string; href: string }>
+  tidy: Array<{ text: string; href: string }>
+  news: Array<{ text: string; href?: string }>
+  today: Date
+}
+
+/** The plain-text and HTML of one edition from what was gathered. Pure. */
+export function render(e: Edition): { subject: string; text: string; html: string } {
+  const { top, later } = e.arranged
+  const laterCount = later.reduce((n, g) => n + g.items.length, 0)
+  const head = headline(top.length, laterCount)
+  const subject = `The Daily Cheese — ${e.dateLabel}`
+  const when = (i: Item) => whenLabel(i, e.today)
+  const label = (i: Item) => i.title ?? i.sentence
+
+  const text = [
+    `The Daily Cheese — ${e.dateLabel}`,
+    head,
+    `"${e.quote.text}" — ${e.quote.who}`,
+    '',
+    ...(top.length ? ['Do these first:', ...top.map((i, n) =>
+      `${n + 1}. ${label(i)} — ${when(i)}${i.who ? ` (${i.who})` : ''}${i.note ? `\n   ${i.note}` : ''}${i.href ? `\n   ${i.href}` : ''}`), ''] : []),
+    ...(e.customers.length ? ['Customers:', ...e.customers.map((c) => `- ${c}`), ''] : []),
+    ...(later.length ? [`Later: ${laterCount} more`, ...later.map((g) => `- ${g.label} (${g.items.length}): ${g.items.map((i) => midLine(i.brief ?? i.title ?? i.sentence)).join('; ')}.`), ''] : []),
+    ...(e.stale.length ? [`Still needed? ${e.stale.length} old to-do${e.stale.length === 1 ? '' : 's'}, off this email until kept (keep or close each on Home):`,
+      `- ${e.stale.map((s) => `${s.text} (${s.age})`).join('; ')}.`, ''] : []),
+    ...(e.tidy.length ? [`Tidy-up when you have a minute: ${e.tidy.map((t) => t.text).join(', ')}.`, ''] : []),
+    // Each update in full: lib/whats-new.ts announces a line once by finding it in an earlier edition's text.
+    ...(e.news.length ? ['New in the app:', ...e.news.map((n) => `- ${n.text}${n.href ? `\n  ${n.href}` : ''}`), ''] : []),
+    '— Studio Mouse',
+  ].join('\n').replace(/\n{3,}/g, '\n\n')
+
+  const pill = (i: Item) => {
+    const w = when(i)
+    const soft = w.startsWith('By ') || w === 'This week' || w === 'Draft'
+    return `<span style="display:inline-block;font-size:11.5px;font-weight:700;white-space:nowrap;border-radius:6px;padding:3px 7px;${soft ? 'color:#AE3527;background:#fff;border:1px solid #E3B0A6;' : 'color:#fff;background:#AE3527;'}">${escapeHtml(w)}</span>`
+  }
+  // Tables, not flexbox: Gmail and Outlook drop display:flex and gap
+  // (Brandon, 21 Sept 2026: "the overdue stamps are crowding the text").
+  const topHtml = top.map((i, n) => `
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+           style="border-collapse:separate;border-radius:12px;background:#FBECE9;border:1px solid #EFC8C0;margin-top:8px;">
+      <tr>
+        <td valign="top" width="34" style="padding:12px 0 12px 12px;">
+          <span style="display:inline-block;width:24px;height:24px;line-height:24px;border-radius:12px;background:#AE3527;color:#fff;font-weight:700;font-size:13px;text-align:center;">${n + 1}</span>
+        </td>
+        <td valign="top" style="padding:12px 6px ${i.who || i.note ? '0' : '12px'} 4px;">
+          ${i.href ? `<a href="${attr(i.href)}" style="color:#2a241c;font-weight:700;font-size:15px;line-height:1.35;text-decoration:underline;text-decoration-color:#D9A79C;">${escapeHtml(label(i))}</a>` : `<b style="font-size:15px;color:#2a241c;">${escapeHtml(label(i))}</b>`}
+        </td>
+        <td valign="top" align="right" style="padding:12px 12px 0 6px;white-space:nowrap;">${pill(i)}</td>
+      </tr>
+      ${i.who || i.note ? `<tr><td></td><td colspan="2" style="padding:3px 12px 12px 4px;color:#5d554a;font-size:13px;line-height:1.45;">${i.who ? `<b style="color:#AE3527;">${escapeHtml(i.who)}.</b> ` : ''}${i.note ? escapeHtml(i.note) : ''}</td></tr>` : ''}
+      </tr>
+    </table>`).join('')
+
+  const section = (t: string, first = false) => `<div style="font-size:12px;font-weight:700;color:#726B5E;margin:${first ? '18' : '22'}px 0 6px;">${escapeHtml(t)}</div>`
+  // <details> folds in Apple Mail; Gmail shows it open, which still reads as short lines.
+  const fold = (summary: string, body: string, open: boolean) => `
+    <details${open ? ' open' : ''} style="border-top:1px solid #EDE8DB;margin-top:16px;padding-top:4px;">
+      <summary style="cursor:pointer;font-size:14px;font-weight:700;color:#3A342A;padding:10px 0;">${escapeHtml(summary)}</summary>
+      ${body}
+    </details>`
+  const grp = (inner: string) => `<p style="font-size:13px;line-height:1.5;color:#3A342A;margin:0 0 10px;">${inner}</p>`
+
+  const html = `<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;background:#F1EDE3;color:#1C1B19;font-family:Arial,Helvetica,sans-serif;padding:20px 10px;">
+  <div style="max-width:520px;margin:0 auto;background:#FFFFFF;border:1px solid #E2DCCC;border-radius:16px;overflow:hidden;">
+   <div style="padding:20px 18px 22px;">
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-bottom:1px solid #EDE8DB;width:100%;">
+      <tr>
+        <td width="52" style="padding:0 12px 14px 0;"><img src="https://admin.cleocamp.com/mouse/studio-mouse-email.jpg" width="40" height="53" alt="Studio Mouse" style="display:block;border-radius:8px;border:0;"></td>
+        <td style="padding:0 0 14px;"><div style="font-weight:700;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:#3A342A;">The Daily Cheese</div>
+          <div style="font-size:13px;color:#8F887A;">${escapeHtml(e.dateLabel)}</div></td>
+      </tr>
+    </table>
+    <div style="font-size:20px;line-height:1.3;font-weight:700;margin:16px 0 4px;">${escapeHtml(head)}</div>
+    <div style="font-size:13.5px;color:#726B5E;margin:0 0 4px;">&ldquo;${escapeHtml(e.quote.text)}&rdquo; ${escapeHtml(e.quote.who)}</div>
+    ${top.length ? `${section('Do these first', true)}${topHtml}` : ''}
+    ${e.customers.length ? `${section('Customers')}${e.customers.map((c) => `
+      <div style="background:#F4F1EA;border:1px solid #E2DCCC;border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.45;color:#3A342A;margin-top:6px;">${escapeHtml(c)}</div>`).join('')}` : ''}
+    ${later.length ? fold(`Later: ${laterCount} more`, later.map((g) => grp(`<b style="color:#1C1B19;">${escapeHtml(g.label)} (${g.items.length}):</b> ${g.items.map(briefHtml).join('; ')}.`)).join(''), true) : ''}
+    ${e.stale.length ? fold(`Still needed? ${e.stale.length} old to-do${e.stale.length === 1 ? '' : 's'}`,
+      grp(`Open 3 weeks or more, so ${e.stale.length === 1 ? 'it is' : 'they are'} off this email. Mouse asks about each on <a href="${APP}/" style="color:#3A342A;">Home</a>: keep it and it comes back, close it and it is gone.`) +
+      grp(e.stale.map((s) => `<a href="${attr(s.href)}" style="color:#3A342A;text-decoration:underline;text-decoration-color:#D9CFC0;">${escapeHtml(s.text)}</a> <span style="color:#8F887A;white-space:nowrap;">(${escapeHtml(s.age)})</span>`).join('; ') + '.'), false) : ''}
+    ${e.tidy.length ? `<p style="font-size:13px;color:#5d554a;line-height:1.5;margin:14px 0 0;"><b>Tidy-up when you have a minute:</b> ${e.tidy.map((t) => `<a href="${attr(t.href)}" style="color:#5d554a;">${escapeHtml(t.text)}</a>`).join(', ')}.</p>` : ''}
+    ${e.news.length === 1
+      ? `<p style="font-size:13px;color:#5d554a;line-height:1.5;margin:8px 0 0;"><b>New in the app:</b> ${e.news[0].href ? `<a href="${attr(e.news[0].href)}" style="color:#5d554a;">${escapeHtml(e.news[0].text)}</a>` : escapeHtml(e.news[0].text)}</p>`
+      : e.news.length ? fold(`New in the app (${e.news.length})`, e.news.map((n) => grp(n.href ? `<a href="${attr(n.href)}" style="color:#3A342A;">${escapeHtml(n.text)}</a>` : escapeHtml(n.text))).join(''), false) : ''}
+    <div style="margin-top:18px;padding-top:12px;border-top:1px solid #EDE8DB;font-size:13px;color:#8F887A;">Studio Mouse</div>
+   </div>
+  </div>
+</body></html>`
+
+  return { subject, text, html }
 }
 
 export async function composeDailyCheese(): Promise<{ subject: string; text: string; html: string }> {
@@ -317,95 +659,15 @@ export async function composeDailyCheese(): Promise<{ subject: string; text: str
   const sinceLast = earlier[0]?.createdAt ?? new Date(Date.now() - 3 * DAY)
   const arrived = await import('@/lib/shopify-catchup').then((m) => m.arrivedFromShopify(sinceLast)).catch(() => [] as string[])
   const news = newLines(unannounced(WHATS_NEW, earlier.map((e) => e.body)), arrived)
-  const items = await buildDailyCheeseItems()
-  // Who ordered since the last Cheese and is notable, a repeat buyer or a big
-  // one (Brandon, 30 Sept 2026). Fixed sentences, like everything here. A
-  // failure leaves the section out rather than the whole email.
+  const [items, tidy, stale] = await Promise.all([buildDailyCheeseItems(), tidyUp(), stillNeeded(today)])
+  // Who ordered since the last Cheese and is notable (Brandon, 30 Sept 2026).
+  // A failure leaves the section out rather than the whole email.
   const customers = await import('@/lib/customers').then((m) => m.customerNews()).catch(() => [] as string[])
-  // quoteOfTheDay does its own LA-timezone conversion from a real "now"
-  // timestamp — `today` here is already pre-shifted to UTC-midnight-of-the-
-  // LA-day (see lib/dates.ts), so passing it through would convert twice and
-  // land on yesterday's quote. Let it read the actual clock itself.
+  // quoteOfTheDay reads the real clock itself: `today` is already shifted to
+  // UTC-midnight-of-the-LA-day and would land on yesterday's quote.
   const quote = quoteOfTheDay()
   const dateLabel = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long',
   }).format(today).replace(' ', ', ')
-
-  const subject = `The Daily Cheese — ${dateLabel}`
-
-  const text = [
-    `The Daily Cheese — ${dateLabel}`,
-    '',
-    `"${quote.text}" — ${quote.who}`,
-    '',
-    ...(news.length ? ['New:', ...news.map((n) => `- ${n.text}${n.href ? `\n  ${n.href}` : ''}`), ''] : []),
-    // Customers first, above everything else. Brandon, 5 Oct 2026: "put the
-    // customers alert at top of daily cheese from now on."
-    ...(customers.length ? ['Customers:', ...customers.map((c) => `- ${c}`), ''] : []),
-    items.length ? 'Needs attention today:' : '',
-    ...items.map((i) => `- ${i.sentence} [${i.tag}]${i.href ? `\n  ${i.href}` : ''}`),
-    items.length ? '' : 'Nothing needs attention today.',
-    '',
-    'That is everything that needs attention today.',
-    '— Studio Mouse',
-  ].filter((l, idx, arr) => !(l === '' && arr[idx - 1] === '')).join('\n')
-
-  const rows = items.length
-    // A table, not flexbox. Gmail and Outlook drop `display:flex` and `gap`
-    // outright, so the row collapsed back to ordinary inline flow and the tag
-    // ended up jammed against the full stop of the sentence it labels —
-    // Brandon, 21 Sept 2026: "the overdue stamps are crowding the text a bit."
-    // It looked right everywhere it was written and wrong everywhere it was
-    // read. Cell padding is the one spacing that survives every client, so the
-    // gap is carried there rather than by anything flex owns.
-    ? items.map((i) => `
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
-               style="border-collapse:separate;border-radius:10px;background:#FBECE9;
-                      border:1px solid #EFC8C0;margin-top:8px;">
-          <tr>
-            <td style="padding:12px 4px 12px 14px;color:#3A342A;font-size:13.5px;line-height:1.5;">${sentenceHtml(i)}</td>
-            <td align="right" valign="top" style="padding:12px 14px 12px 16px;white-space:nowrap;">
-              <span style="display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.05em;color:#fff;
-                           background:#AE3527;padding:3px 8px;border-radius:5px;white-space:nowrap;">${escapeHtml(i.tag)}</span>
-            </td>
-          </tr>
-        </table>`).join('')
-    : `<div style="color:#726B5E;font-size:14px;padding:8px 2px;">Nothing needs attention today.</div>`
-
-  const html = `<!doctype html>
-<html><head><meta charset="utf-8">
-<style>
-  body{margin:0;background:#F1EDE3;color:#1C1B19;font-family:Arial,Helvetica,sans-serif;padding:24px 12px;}
-  .card{max-width:560px;margin:0 auto;background:#FFFFFF;border:1px solid #E2DCCC;border-radius:14px;overflow:hidden;}
-  .body{padding:26px 24px 24px;}
-  .mark{text-align:center;margin-bottom:20px;padding-bottom:18px;border-bottom:1px solid #EDE8DB;}
-  .mark .name{font-weight:700;font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:#3A342A;}
-  .mark .quote{font-style:italic;font-size:14.5px;line-height:1.5;color:#726B5E;margin-top:10px;}
-  .mark .quote cite{display:block;font-style:normal;font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:#8F887A;margin-top:6px;}
-  .eyebrow{font-size:11.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:#726B5E;margin-bottom:4px;}
-  .signoff{margin-top:24px;padding-top:18px;border-top:1px solid #EDE8DB;font-size:13.5px;color:#3A342A;}
-  .signoff .sig{display:block;margin-top:10px;font-weight:700;color:#1C1B19;}
-</style></head>
-<body>
-  <div class="card"><div class="body">
-    <div class="mark">
-      <img src="https://admin.cleocamp.com/mouse/studio-mouse-email.jpg" width="132" height="176" alt="Studio Mouse"
-           style="display:block;margin:0 auto 14px;border-radius:12px;border:0;">
-      <div class="name">The Daily Cheese</div>
-      <div class="quote">&ldquo;${escapeHtml(quote.text)}&rdquo;<cite>${escapeHtml(quote.who)}</cite></div>
-    </div>
-    ${news.length ? `<div class="eyebrow">New</div>${news.map((n) => `
-        <div style="border-radius:10px;background:#EAF1EC;border:1px solid #C9DCCF;margin-top:8px;padding:12px 14px;color:#2F4A39;font-size:13.5px;line-height:1.5;">${n.href ? `<a href="${escapeHtml(n.href).replace(/"/g, '&quot;')}" style="color:#2F4A39;text-decoration:underline;">${escapeHtml(n.text)}</a>` : escapeHtml(n.text)}</div>`).join('')}<div style="height:20px;"></div>` : ''}
-    ${customers.length ? `<div class="eyebrow">Customers</div>${customers.map((c) => `
-        <div style="border-radius:10px;background:#F4F1EA;border:1px solid #E2DCCC;margin-top:8px;padding:12px 14px;color:#3A342A;font-size:13.5px;line-height:1.5;">${escapeHtml(c)}</div>`).join('')}` : ''}
-    <div class="eyebrow"${customers.length ? ' style="margin-top:22px;"' : ''}>${items.length ? 'Needs attention today' : 'All clear'}</div>
-    ${rows}
-    <div class="signoff">
-      That is everything that needs attention today.
-      <span class="sig">— Studio Mouse</span>
-    </div>
-  </div></div>
-</body></html>`
-
-  return { subject, text, html }
+  return render({ dateLabel, quote, arranged: arrange(items, today), customers, stale, tidy, news, today })
 }

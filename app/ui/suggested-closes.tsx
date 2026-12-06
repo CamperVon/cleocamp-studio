@@ -10,7 +10,11 @@ type Item = { id: string; title: string; why: string }
  * "Mouse thinks these are done" — the weekly review's suggestions, one tap
  * each to close or keep. Nothing here is closed until someone taps.
  */
-export function SuggestedCloses({ items, showReview = false }: { items: Item[]; showReview?: boolean }) {
+export function SuggestedCloses({ items, showReview = false, heading, closeAll = true }: {
+  items: Item[]; showReview?: boolean
+  /** "Still needed?" for to-dos open three weeks (lib/mouse/tidy.ts suggestStaleCloses), asked one by one. */
+  heading?: string; closeAll?: boolean
+}) {
   const [pending, start] = useTransition()
   const [msg, setMsg] = useState<string | null>(null)
   const router = useRouter()
@@ -22,9 +26,9 @@ export function SuggestedCloses({ items, showReview = false }: { items: Item[]; 
       <div className="flex items-center gap-2 border-b border-line px-4 py-3 sm:px-5">
         <MouseFace size={24} />
         <h2 className="flex-1 font-serif text-[17px] italic text-accent">
-          {items.length ? `Mouse thinks these are done (${items.length})` : 'Tidy the list'}
+          {items.length ? `${heading ?? 'Mouse thinks these are done'} (${items.length})` : 'Tidy the list'}
         </h2>
-        {items.length > 1 ? (
+        {closeAll && items.length > 1 ? (
           <button type="button" disabled={pending} onClick={() => act(closeAllSuggested)} className="rounded border border-line px-2.5 py-1 text-xs">
             Close all
           </button>
