@@ -12,6 +12,7 @@ import { Mouse } from '@/app/ui/mouse'
 import { MouseFace } from '@/app/ui/mouse-face'
 import { CornerItem } from '@/app/ui/corner-item'
 import { SuggestedCloses } from '@/app/ui/suggested-closes'
+import { STILL_NEEDED } from '@/lib/mouse/daily-cheese'
 import { laMidnight, laDay } from '@/lib/dates'
 import { quoteOfTheDay } from '@/lib/quotes'
 import { MonthGrid } from '@/app/ui/month'
@@ -384,7 +385,8 @@ export default async function Today() {
         </div>
       </Card>
 
-      <SuggestedCloses items={suggestedCloses.map((i) => ({ id: i.id, title: i.title, why: i.closeSuggestion! }))} />
+      <SuggestedCloses items={suggestedCloses.filter((i) => !i.closeSuggestion!.endsWith(STILL_NEEDED)).map((i) => ({ id: i.id, title: i.title, why: i.closeSuggestion! }))} />
+      <SuggestedCloses heading="Still needed?" closeAll={false} items={suggestedCloses.filter((i) => i.closeSuggestion!.endsWith(STILL_NEEDED)).map((i) => ({ id: i.id, title: i.title, why: i.closeSuggestion! }))} />
 
       {/* Mouse's own questions. The only list on this page Cleo can clear by
           answering, so it comes first and it is answerable in place. */}

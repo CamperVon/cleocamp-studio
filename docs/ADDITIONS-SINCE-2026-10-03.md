@@ -1014,6 +1014,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/forecast.ts` (`thinVariants`, `shopPace`, `thinAlert`, `thinText`, `recomputeForecasts`, `refreshForecastsAndAlerts`), `lib/mouse/daily-cheese.ts` (`stockItem`), `tests/forecast-thin.test.ts`.
 - **Needs:** Shopify (sales history) and email (the daily email).
 
+### A shorter morning email: three to-dos, the rest folded
+- **Problem:** the daily email listed every red item as its own box, 35 of them one morning. The same delivery came twice (a "collect it" to-do and the PO coming due, worded differently), each low-stock product came twice (by size and as a reorder), and to-dos months old led every edition. Readers stopped finding what mattered.
+- **Change:** the email opens with a fixed one-line headline ("3 to do first. 13 more can wait."), then at most three to-dos, each a verb and a deadline ("Today", "By Tue 8 Dec", "4 days late") with whose it is. The three are picked in a fixed order, no model: customer replies waiting, anything urgent or a delivery due today or tomorrow, restocks with an order-by date inside a week, other things due today or tomorrow, late deliveries, late to-dos, then what is coming up. Everything else folds into "Later", one line per kind. Every stock alert becomes one restock line read from the forecast's own wording (`stockSummary`). A to-do that covers a PO coming due on the same day (it names the PO, or its vendor and every product) replaces the PO line (`coversPo`). To-dos open three weeks or more past their date get a "Still needed?" suggestion each night (`suggestStaleCloses`), leave the email, and show on Home with Keep and Close but no Close all; kept ones come back and are not asked again for a month. Housekeeping and app updates move to one line each at the bottom; app updates stay in full in the text, which is how each is announced only once.
+- **Files:** `lib/mouse/daily-cheese.ts` (`arrange`, `render`, `stockSummary`, `whenLabel`, `splitWho`, `tidyUp`, `STILL_NEEDED`), `lib/mouse/dupes.ts` (`coversPo`), `lib/mouse/tidy.ts` (`suggestStaleCloses`), `app/api/cron/nightly/route.ts`, `app/ui/suggested-closes.tsx`, `app/(main)/page.tsx`, `app/(main)/items/page.tsx`, `app/(main)/items/actions.ts`, `tests/daily-cheese-layout.test.ts`.
+- **Needs:** email.
+
 ---
 
 ## Setup notes for a new install
