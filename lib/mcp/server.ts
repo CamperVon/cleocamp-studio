@@ -22,7 +22,7 @@ import { museAuthorized, museKey } from '@/lib/muse'
 type Db = PrismaClient
 
 export const INSTRUCTIONS =
-  'Studio Mouse is the internal admin app of Cleo Camp, a small apparel brand in Los Angeles. These tools read its records: products, stock, ' +
+  'Studio Mouse is the internal admin app of Cleo Camp, a small apparel brand in Los Angeles. These tools read its records: products, stock (finished goods, and components and materials by place), ' +
   'prices, purchase orders, vendors, open questions, notes and the daily brief; none of those change anything. Two pass something on: tell_mouse ' +
   '(a fact, decision or change for Studio Mouse, which acts on it at once as if the person typed it) and tell_claude_code (an idea or fix for the ' +
   'app itself). Use them only for what the person asks you to pass on, and only after showing them the exact words and getting their yes ' +

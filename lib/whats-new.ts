@@ -334,6 +334,10 @@ export const WHATS_NEW: Update[] = [
     on: '2026-12-07', path: '/',
     text: 'This email is shorter: three things to do first, each with its deadline, and everything else folded under Later. To-dos open three weeks or more leave the email, and Mouse asks on Home whether each is still needed. Keep one and it comes back.',
   },
+  {
+    on: '2026-12-07', path: '/connector',
+    text: 'In a Claude chat you can now ask what components and materials are left and where they sit ("how much silver leather does Lorena have?"). Claude reads the running count by place and the latest movements, instead of rebuilding it from invoices.',
+  },
 ]
 
 /** The updates no earlier edition carried, oldest first. `earlier` is the text of past editions. Pure. */

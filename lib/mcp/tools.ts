@@ -510,6 +510,75 @@ export const listVendors = tool({
   },
 })
 
+/**
+ * Component and material stock (Brandon, 6 Dec 2026): "how much silver
+ * leather does Lorena have left?" had to be rebuilt by hand from United
+ * Leather invoices and the BOMs, because the connector could read finished
+ * stock but not components. The running count per place is already kept
+ * (ComponentLocationStock, from the ledger); this reads it, with the latest
+ * movements so a number can be traced. Not for Muse: it names where our
+ * suppliers hold what.
+ */
+export const listComponentStock = tool({
+  name: 'list_component_stock',
+  title: 'Component and material stock',
+  description:
+    'Running count of components and materials (fabric, leather, trim, hardware, packaging) and WHERE each sits: the studio or a vendor ' +
+    'such as a manufacturer holding leather for a run. Each in its own unit (sq ft, yards, pcs), with the total, what is still on order, ' +
+    'the reorder level, and the latest stock movements (received, used, counted, moved) so a number can be traced. Filter by a word in the ' +
+    'name ("silver leather"), by where it is held (a vendor name, or "studio"), or by category. Null means never counted, not zero.',
+  input: {
+    search: z.string().max(80).optional().describe('Words in the component name, e.g. "silver leather"'),
+    heldAt: z.string().max(80).optional().describe('Where it sits: part of a vendor name, or "studio"'),
+    category: z.enum(['MATERIAL', 'TRIM', 'HARDWARE', 'PACKAGING', 'SUBASSEMBLY']).optional(),
+    movements: z.number().int().min(0).max(20).optional().describe('How many recent movements per component (default 5)'),
+    includeInactive: z.boolean().optional(),
+    page: z.number().int().min(1).optional(),
+  },
+  run: async (tx, i) => {
+    const words = (i.search ?? '').trim().split(/\s+/).filter(Boolean)
+    const held = i.heldAt?.trim()
+    const atStudio = held ? /^studio$/i.test(held) : false
+    const where: Prisma.ComponentWhereInput = {
+      ...(i.includeInactive ? {} : { active: true }),
+      ...(i.category ? { category: i.category } : {}),
+      ...(words.length ? { AND: words.map((w) => ({ name: { contains: w, mode: 'insensitive' as const } })) } : {}),
+      ...(held ? { locationStock: { some: atStudio ? { locationId: { not: null }, qty: { not: 0 } } : { atVendor: { name: { contains: held, mode: 'insensitive' } }, qty: { not: 0 } } } } : {}),
+    }
+    const p = page(i.page), size = 25, n = i.movements ?? 5
+    const [total, rows] = await Promise.all([
+      tx.component.count({ where }),
+      tx.component.findMany({
+        where, orderBy: { name: 'asc' }, skip: (p - 1) * size, take: size,
+        select: {
+          id: true, name: true, category: true, unitOfMeasure: true, active: true, onHandQty: true, incomingQty: true, reorderThreshold: true,
+          vendor: { select: { name: true } },
+          locationStock: { orderBy: { qty: 'desc' }, select: { qty: true, updatedAt: true, location: { select: { name: true } }, atVendor: { select: { name: true } } } },
+        },
+      }),
+    ])
+    const events = n && rows.length
+      ? await tx.inventoryEvent.findMany({
+          where: { componentId: { in: rows.map((r) => r.id) } }, orderBy: { createdAt: 'desc' },
+          take: Math.min(rows.length * n * 3, 600),
+          select: { componentId: true, type: true, deltaQty: true, countedQty: true, note: true, createdAt: true, location: { select: { name: true } }, atVendor: { select: { name: true } } },
+        })
+      : []
+    return paged(rows.map((c) => ({
+      component: c.name, category: c.category, unit: c.unitOfMeasure, supplier: c.vendor?.name ?? null,
+      ...(c.active ? {} : { active: false }),
+      onHandTotal: qty(c.onHandQty), onOrder: qty(c.incomingQty), reorderAt: qty(c.reorderThreshold),
+      byPlace: c.locationStock.filter((s) => Number(s.qty) !== 0).map((s) => ({ place: s.atVendor?.name ?? s.location?.name ?? 'unknown', qty: qty(s.qty), lastChanged: laDate(s.updatedAt) })),
+      ...(n ? {
+        recentMovements: events.filter((e) => e.componentId === c.id).slice(0, n).map((e) => ({
+          date: laDate(e.createdAt), type: e.type, qty: qty(e.deltaQty), ...(e.countedQty != null ? { counted: qty(e.countedQty) } : {}),
+          place: e.atVendor?.name ?? e.location?.name ?? null, note: e.note ? e.note.slice(0, 240) : null,
+        })),
+      } : {}),
+    })), total, p, size)
+  },
+})
+
 export const styleSystem = tool({
   name: 'style_system',
   title: 'Style system',
@@ -558,4 +627,4 @@ export const styleSystem = tool({
  */
 export const MUSE_TOOLS: ReadonlySet<string> = new Set(['list_products', 'get_product', 'wholesale_price_list', 'list_purchase_orders', 'get_purchase_order', 'list_vendors', 'style_system'])
 
-export const MCP_TOOLS = [listProducts, getProduct, wholesalePriceList, listPurchaseOrders, getPurchaseOrder, listOpenQuestions, searchNotes, getLatestSnapshot, listVendors, styleSystem] as McpTool[]
+export const MCP_TOOLS = [listProducts, getProduct, wholesalePriceList, listPurchaseOrders, getPurchaseOrder, listOpenQuestions, searchNotes, getLatestSnapshot, listVendors, listComponentStock, styleSystem] as McpTool[]

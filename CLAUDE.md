@@ -219,7 +219,7 @@ data. That must not happen again.
   leaves the company: never customers, wholesale stores, bank figures or our
   people's opinions in it. Docs for Muse: `docs/MUSE-API.md`.
 - **The Claude connector reads, and passes on only what a person asks**
-  (16 Oct 2026). `/api/mcp` lets claude.ai read products, stock, prices,
+  (16 Oct 2026). `/api/mcp` lets claude.ai read products, stock (component stock too, 7 Dec), prices,
   POs, vendors, open questions, notes and the brief (`lib/mcp/`). Every
   look-up runs in a Postgres `READ ONLY` transaction and every answer goes
   through `lib/mcp/scrub.ts`. Exactly two tools write (`lib/mcp/tell.ts`):

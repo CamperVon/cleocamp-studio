@@ -73,6 +73,16 @@ before(async () => {
     { entityType: 'PRODUCT', entityId: 'pr_tee', content: 'Cleo Tee lining is white.', supersededAt: new Date('2026-10-02T00:00:00Z') },
     { content: 'Customer jane.doe@gmail.com called 310-555-0123, card 4111 1111 1111 1111, key sk-ant-api03-abcdefghijklmnop.' },
   ] })
+  // Leather held at a maker, and a little at the studio, from the ledger.
+  await db.location.create({ data: { id: 'loc_studio', name: 'Studio', isDefault: true } })
+  await db.component.create({ data: { id: 'c_silver', name: 'Silver Cleo leather', category: 'MATERIAL', vendorId: 'v_emp', unitOfMeasure: 'sq ft', onHandQty: 41.4, incomingQty: 0, stockedInStudio: false } })
+  await db.componentLocationStock.createMany({ data: [
+    { componentId: 'c_silver', atVendorId: 'v_emp', qty: 37.4 }, { componentId: 'c_silver', locationId: 'loc_studio', qty: 4 },
+  ] })
+  await db.inventoryEvent.createMany({ data: [
+    { componentId: 'c_silver', atVendorId: 'v_emp', deltaQty: 65, type: 'RECEIVED', note: 'UL48795', createdAt: new Date('2026-10-10T18:00:00Z') },
+    { componentId: 'c_silver', atVendorId: 'v_emp', deltaQty: -23.6, type: 'USED', note: '10 Silver Cleo Bags', createdAt: new Date('2026-11-01T18:00:00Z') },
+  ] })
   await db.dailyBrief.createMany({ data: [
     { forDate: new Date('2026-10-15T00:00:00Z'), text: 'Old brief.' },
     { forDate: new Date('2026-10-16T00:00:00Z'), text: 'Today: PO 2403 is due. Reply to brandon@cleocamp.com.' },
@@ -188,8 +198,23 @@ test('get_latest_snapshot: the newest daily brief', async () => {
 test('list_vendors: what they supply and lead times, active only by default, no contact or bank details', async () => {
   const { data } = await call('list_vendors')
   assert.equal(data.count, 1)
-  assert.deepEqual(data.vendors[0], { name: 'Empire Sewing', legalName: null, role: 'MANUFACTURER', active: true, leadTimeDays: 21, orderMethod: 'email', paymentTerms: 'Net 30', supplies: [{ component: 'Shell button 15mm', category: 'TRIM', leadTimeDays: 14 }], purchaseOrders: 1, productionRuns: 0 })
+  assert.deepEqual(data.vendors[0], { name: 'Empire Sewing', legalName: null, role: 'MANUFACTURER', active: true, leadTimeDays: 21, orderMethod: 'email', paymentTerms: 'Net 30', supplies: [{ component: 'Shell button 15mm', category: 'TRIM', leadTimeDays: 14 }, { component: 'Silver Cleo leather', category: 'MATERIAL', leadTimeDays: null }], purchaseOrders: 1, productionRuns: 0 })
   assert.equal((await call('list_vendors', { includeInactive: true })).data.count, 2)
+})
+
+test('list_component_stock: running count by place, with recent movements; filters by name, place and category', async () => {
+  const { data } = await call('list_component_stock', { search: 'silver leather' })
+  assert.equal(data.total, 1)
+  const c = data.items[0]
+  assert.deepEqual([c.component, c.category, c.unit, c.supplier, c.onHandTotal, c.onOrder], ['Silver Cleo leather', 'MATERIAL', 'sq ft', 'Empire Sewing', 41.4, 0])
+  assert.deepEqual(c.byPlace.map((p: { place: string; qty: number }) => [p.place, p.qty]), [['Empire Sewing', 37.4], ['Studio', 4]])
+  assert.deepEqual(c.recentMovements.map((m: { type: string; qty: number }) => [m.type, m.qty]), [['USED', -23.6], ['RECEIVED', 65]])
+  assert.equal((await call('list_component_stock', { heldAt: 'empire' })).data.total, 1)
+  assert.equal((await call('list_component_stock', { heldAt: 'studio' })).data.total, 1)
+  assert.equal((await call('list_component_stock', { heldAt: 'Old Buttons' })).data.total, 0)
+  assert.equal((await call('list_component_stock', { category: 'TRIM' })).data.items[0].component, 'Shell button 15mm')
+  assert.equal((await call('list_component_stock', { search: 'silver', movements: 0 })).data.items[0].recentMovements, undefined)
+  assert.ok(!MUSE_TOOLS.has('list_component_stock'), 'Muse does not see where suppliers hold what')
 })
 
 test('style_system: category letters, families with their next version, retired numbers, colours and sizes', async () => {
@@ -213,7 +238,7 @@ async function fingerprint(skip: string[]) {
 const EVERY_CALL: Array<[string, Record<string, unknown>]> = [
   ['list_products', {}], ['get_product', { query: 'TCO101' }], ['wholesale_price_list', {}], ['list_purchase_orders', {}],
   ['get_purchase_order', { poNumber: '2403' }], ['list_open_questions', {}], ['search_notes', {}], ['search_notes', { includeSuperseded: true }],
-  ['get_latest_snapshot', {}], ['list_vendors', { includeInactive: true }], ['style_system', {}],
+  ['get_latest_snapshot', {}], ['list_vendors', { includeInactive: true }], ['list_component_stock', {}], ['style_system', {}],
 ]
 
 test('no tool writes: every table but the call log is unchanged after calling all of them', async () => {

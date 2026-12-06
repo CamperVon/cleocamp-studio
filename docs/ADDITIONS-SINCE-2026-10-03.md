@@ -1020,6 +1020,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/mouse/daily-cheese.ts` (`arrange`, `render`, `stockSummary`, `whenLabel`, `splitWho`, `tidyUp`, `STILL_NEEDED`), `lib/mouse/dupes.ts` (`coversPo`), `lib/mouse/tidy.ts` (`suggestStaleCloses`), `app/api/cron/nightly/route.ts`, `app/ui/suggested-closes.tsx`, `app/(main)/page.tsx`, `app/(main)/items/page.tsx`, `app/(main)/items/actions.ts`, `tests/daily-cheese-layout.test.ts`.
 - **Needs:** email.
 
+### Component stock in the Claude connector
+- **Problem:** the read-only connector could read finished-goods stock but not components or materials. "How much of this leather is left at the maker?" had to be rebuilt by hand from supplier invoices and the recipes, although the app already keeps that count per place.
+- **Change:** a new read tool, `list_component_stock`, returns each component's total, the count at each place (the studio or a vendor), what is still on order, the reorder level, and its latest stock movements so a number can be traced. It filters by words in the name, by where it is held, and by category. It runs in the same READ ONLY transaction and scrubber as every other look-up. It is not offered to the outside researcher, since it shows where suppliers hold what.
+- **Files:** `lib/mcp/tools.ts` (`listComponentStock`, `MCP_TOOLS`), `lib/mcp/server.ts` (instructions), `tests/mcp-connector.test.ts`.
+- **Needs:** nothing.
+
 ---
 
 ## Setup notes for a new install
