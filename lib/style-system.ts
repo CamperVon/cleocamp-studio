@@ -172,6 +172,25 @@ export function sizeCodeFor(size: string | null | undefined): string | null {
   return words[s] ?? null
 }
 
+/**
+ * Codes for combined sizes (S/M, L/XL), which have no letter code of their
+ * own. They take numbers in size order, smallest first: on the Tutu S/M is
+ * 01 and L/XL is 02 (Brandon, 8 Dec 2026, after propose_code refused "LX"
+ * twice and the L/XL Tutus could get no SKU). Only when every half of every
+ * combined size is a plain size word, so the order is certain; otherwise
+ * nothing, never a guess. Pure.
+ */
+export function combinedSizeCodes(sizes: Iterable<string | null | undefined>): Map<string, string> {
+  const ORDER = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL']
+  const word: Record<string, string> = { 'extra small': 'XS', 'x-small': 'XS', small: 'S', sm: 'S', medium: 'M', md: 'M', large: 'L', lg: 'L', 'extra large': 'XL', 'x-large': 'XL' }
+  const rank = (h: string) => ORDER.indexOf(word[h.trim().toLowerCase()] ?? h.trim().toUpperCase())
+  const combined = [...new Set([...sizes].filter((x): x is string => !!x && x.includes('/')).map((x) => x.trim()))]
+  const ranked = combined.map((c) => ({ c, r: c.split('/').map(rank) }))
+  if (!ranked.length || ranked.some((x) => x.r.length !== 2 || x.r.some((n) => n < 0))) return new Map()
+  ranked.sort((a, b) => a.r[0] - b.r[0] || a.r[1] - b.r[1])
+  return new Map(ranked.map((x, i) => [x.c, String(i + 1).padStart(2, '0')]))
+}
+
 /** Words of a colour name, order and punctuation aside: "Green (Betsey)" and "Betsey (Green)" are one name. Pure. */
 export function colourKey(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean).sort().join(' ')

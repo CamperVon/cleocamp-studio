@@ -16,6 +16,14 @@ import { lineFits } from '@/lib/bom'
  * off), and never fabric: fabric is used at cutting, long before delivery,
  * and its leftover is counted after the cut, so taking it off again on
  * delivery would count it twice.
+ *
+ * Except at a maker who never sends a count after cutting (Brandon, 8 Dec
+ * 2026, for Lorena: "yes on lorena count"). Her leather only ever went up:
+ * by December the app said she held 147.5 sq ft of silver Cleo Bag leather
+ * when ten bags' worth, about 104 sq ft, had long been cut from it. For a
+ * maker listed in MATERIAL_BY_RECIPE, fabric and leather come off by the
+ * recipe when the finished goods arrive, like the trims. A recipe line with
+ * no quantity (0, not yet known) takes nothing: never a guess.
  */
 
 /** Where a maker's stock is kept when it is a named location rather than the vendor itself. */
@@ -35,6 +43,13 @@ export function stockPlace(p: { locationId: string | null; atVendorId: string | 
   return loc && !p.locationId ? { locationId: loc, atVendorId: null } : p
 }
 
+/**
+ * Makers whose fabric and leather come off by the recipe on delivery, because
+ * they never count what is left after cutting. Only these: everyone else's
+ * material waits for their own count.
+ */
+export const MATERIAL_BY_RECIPE: ReadonlySet<string> = new Set(['vnd_lorena'])
+
 export type RecipeLine = { componentId: string; qtyPerUnit: number; size: string | null; colorway: string | null; category: string }
 
 /** What finished units of this variant used from the maker's stock. Pure. */
@@ -43,10 +58,11 @@ export function trimsUsed(
   variant: { size: string | null; colorway?: { customerName: string } | null },
   qty: number,
   heldThere: Set<string>,
+  opts: { material?: boolean } = {},
 ): Array<{ componentId: string; qty: number }> {
   const out = new Map<string, number>()
   for (const l of lines) {
-    if (l.category === 'MATERIAL' || !(l.qtyPerUnit > 0) || !heldThere.has(l.componentId) || !lineFits(l, variant)) continue
+    if ((l.category === 'MATERIAL' && !opts.material) || !(l.qtyPerUnit > 0) || !heldThere.has(l.componentId) || !lineFits(l, variant)) continue
     out.set(l.componentId, (out.get(l.componentId) ?? 0) + l.qtyPerUnit * qty)
   }
   return [...out].map(([componentId, q]) => ({ componentId, qty: Math.round(q * 1000) / 1000 }))
@@ -76,6 +92,7 @@ export async function takeMakerTrims(poNumber: string, productVariantId: string,
   const used = trimsUsed(
     bom.map((b) => ({ componentId: b.componentId, qtyPerUnit: Number(b.qtyPerUnit), size: b.size, colorway: b.colorway, category: String(b.component.category) })),
     v, qty, new Set(held.map((h) => h.componentId)),
+    { material: MATERIAL_BY_RECIPE.has(po.vendorId) },
   )
   if (!used.length) return null
   const names = await db.component.findMany({ where: { id: { in: used.map((u) => u.componentId) } }, select: { id: true, name: true } })
@@ -86,5 +103,6 @@ export async function takeMakerTrims(poNumber: string, productVariantId: string,
     if (w.eventId) done.push(`${u.qty} ${name}`)
     else failed.push(`${name} (${w.error ?? 'not written'})`)
   }
-  return `Took the trims these used off ${po.vendor?.name ?? 'the maker'}'s count: ${done.join(', ') || 'none'}.` + (failed.length ? ` Could not take off: ${failed.join('; ')}.` : '')
+  const what = MATERIAL_BY_RECIPE.has(po.vendorId) ? 'the materials and trims' : 'the trims'
+  return `Took ${what} these used off ${po.vendor?.name ?? 'the maker'}'s count: ${done.join(', ') || 'none'}.` + (failed.length ? ` Could not take off: ${failed.join('; ')}.` : '')
 }

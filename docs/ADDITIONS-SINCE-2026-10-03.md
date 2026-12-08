@@ -1026,6 +1026,18 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/mcp/tools.ts` (`listComponentStock`, `MCP_TOOLS`), `lib/mcp/server.ts` (instructions), `tests/mcp-connector.test.ts`.
 - **Needs:** nothing.
 
+### Materials taken by the recipe at a maker who never counts
+- **Problem:** fabric and leather are never taken off on delivery, because a maker normally counts what is left after cutting. One maker never sends that count, so her leather only ever went up: the app showed about three times the silver leather she really had, which hides when to reorder.
+- **Change:** makers listed in `MATERIAL_BY_RECIPE` have their MATERIAL recipe lines taken off their count when finished goods arrive, in the same pass and under the same `[made-from <receipt>]` marker as trims. A recipe line with no quantity (0, not yet known) takes nothing. Everyone else is unchanged. Past deliveries can be backfilled once, with a separate `[material-from <receipt>]` marker so the backfill can't run twice.
+- **Files:** `lib/maker-use.ts` (`MATERIAL_BY_RECIPE`, `trimsUsed` `opts.material`, `takeMakerTrims`), `tests/maker-use.test.ts`.
+- **Needs:** nothing.
+
+### SKUs for combined sizes (S/M, L/XL)
+- **Problem:** the SKU format allows only number codes and fixed letter codes (XS, SM, MD, LG, XL, PT, OS), so a product sold in combined sizes could get no SKU at all, and proposing a new code was refused.
+- **Change:** `combinedSizeCodes` numbers a product's combined sizes smallest first (S/M = 01, L/XL = 02), but only when every half is a plain size word, so the order is certain; otherwise it returns nothing. `assignSkus` uses it when the normal size mapping has no code. The size-code refusal now tells the assistant this instead of sending it to a person.
+- **Files:** `lib/style-system.ts` (`combinedSizeCodes`), `lib/style-admin.ts` (`assignSkus`, `proposeCode` message), `tests/po-date-and-sizes.test.ts`.
+- **Needs:** nothing.
+
 ---
 
 ## Setup notes for a new install

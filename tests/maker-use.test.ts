@@ -32,3 +32,17 @@ test('a maker kept at a named location counts there, not on the vendor', () => {
   assert.deepEqual(stockPlace({ locationId: null, atVendorId: 'vnd_lorena' }), { locationId: null, atVendorId: 'vnd_lorena' })
   assert.deepEqual(stockPlace({ locationId: 'loc_studio', atVendorId: null }), { locationId: 'loc_studio', atVendorId: null })
 })
+
+import { MATERIAL_BY_RECIPE } from '../lib/maker-use'
+test('a maker who never counts after cutting has fabric and leather taken by the recipe', () => {
+  assert.ok(MATERIAL_BY_RECIPE.has('vnd_lorena'))
+  assert.ok(!MATERIAL_BY_RECIPE.has('vnd_empire'))
+  const bag: RecipeLine[] = [
+    { componentId: 'silver', qtyPerUnit: 10.36, size: null, colorway: null, category: 'MATERIAL' },
+    { componentId: 'lining', qtyPerUnit: 0, size: null, colorway: null, category: 'MATERIAL' },
+    { componentId: 'label', qtyPerUnit: 1, size: null, colorway: null, category: 'TRIM' },
+  ]
+  const there = new Set(['silver', 'lining', 'label'])
+  assert.deepEqual(trimsUsed(bag, { size: null }, 4, there, { material: true }), [{ componentId: 'silver', qty: 41.44 }, { componentId: 'label', qty: 4 }])
+  assert.deepEqual(trimsUsed(bag, { size: null }, 4, there), [{ componentId: 'label', qty: 4 }])
+})

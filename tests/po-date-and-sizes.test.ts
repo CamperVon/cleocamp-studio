@@ -37,3 +37,11 @@ test('calling an action as if it were a tool names the tool it belongs to', () =
   assert.match(unknownToolText('colour_code', tools), /action of style_numbers/)
   assert.equal(unknownToolText('fly', tools), 'That tool is not available in this context.')
 })
+
+import { combinedSizeCodes } from '../lib/style-system'
+test('combined sizes are numbered smallest first, and only when the order is certain', () => {
+  assert.deepEqual([...combinedSizeCodes(['L/XL', 'S/M', 'L/XL', null])], [['S/M', '01'], ['L/XL', '02']])
+  assert.deepEqual([...combinedSizeCodes(['XS/S', 'M/L', 'Small/Medium'])], [['XS/S', '01'], ['Small/Medium', '02'], ['M/L', '03']])
+  assert.equal(combinedSizeCodes(['S/M', 'Tall/Short']).size, 0)
+  assert.equal(combinedSizeCodes(['S', 'M']).size, 0)
+})

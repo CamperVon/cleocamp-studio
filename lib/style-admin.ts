@@ -1,5 +1,5 @@
 import { db } from '@/lib/db'
-import { CATEGORIES, LINES, OLD_STYLE_RE, STYLE_RE, nextVersion, planSkus, sizeCodeFor, styleProblem, suggestFamilyLetters } from '@/lib/style-system'
+import { CATEGORIES, LINES, OLD_STYLE_RE, STYLE_RE, combinedSizeCodes, nextVersion, planSkus, sizeCodeFor, styleProblem, suggestFamilyLetters } from '@/lib/style-system'
 
 /**
  * Giving things style numbers and codes (8 Oct 2026, re-keyed 16 Oct 2026;
@@ -40,7 +40,7 @@ export async function proposeCode(type: CodeType, code: string, name: string): P
   const c = code.trim().toUpperCase()
   if (!FORMAT[type].test(c)) {
     return { ok: false, error: type === 'SIZE'
-      ? `"${code}" cannot be a size code: a SKU allows only 00 to 99, XS, SM, MD, LG, XL, PT or OS. A different size needs Brandon to change the SKU format first.`
+      ? `"${code}" cannot be a size code: a SKU allows only 00 to 99, XS, SM, MD, LG, XL, PT or OS. A combined size (S/M, L/XL) needs no new code: assign_skus numbers them 01, 02 and so on, smallest first (Brandon, 8 Dec 2026).`
       : `"${code}" cannot be a ${type === 'COLOR' ? 'colour' : 'category'} code: it must be ${type === 'COLOR' ? 'three capital letters' : 'one capital letter'}.` }
   }
   const existing = await db.styleCode.findUnique({ where: { type_code: { type, code: c } } })
@@ -164,6 +164,8 @@ export async function assignSkus(productId: string) {
     db.styleCode.findMany({ select: { type: true, code: true, status: true } }),
     db.productVariant.findMany({ where: { newSku: { not: null }, productId: { not: p.id } }, select: { newSku: true } }),
   ])
+  // S/M, L/XL: numbered smallest first, since no letter code fits (8 Dec 2026).
+  const combined = combinedSizeCodes(p.variants.map((v) => v.size))
   const steps = planSkus(
     p.style.number,
     p.variants.map((v) => ({
@@ -173,7 +175,7 @@ export async function assignSkus(productId: string) {
     })),
     (t, c) => codes.find((x) => x.type === t && x.code === c)?.status ?? null,
     new Set(taken.map((t) => t.newSku!)),
-    sizeCodeFor,
+    (size) => sizeCodeFor(size) ?? combined.get((size ?? '').trim()) ?? null,
   )
   const sets = steps.filter((x) => x.kind === 'set')
   if (sets.length) await db.$transaction(sets.map((x) => db.productVariant.update({ where: { id: x.id }, data: { newSku: x.sku, colorCode: x.color, sizeCode: x.size } })))

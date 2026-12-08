@@ -338,6 +338,14 @@ export const WHATS_NEW: Update[] = [
     on: '2026-12-07', path: '/connector',
     text: 'In a Claude chat you can now ask what components and materials are left and where they sit ("how much silver leather does Lorena have?"). Claude reads the running count by place and the latest movements, instead of rebuilding it from invoices.',
   },
+  {
+    on: '2026-12-08', path: '/components',
+    text: "Lorena's leather and fabric now come off her count by the recipe whenever her bags come in, since she doesn't send counts. Her past deliveries since the 2 Oct count are taken off too, so silver Cleo Bag leather now reads about 44 sq ft, not 147.5.",
+  },
+  {
+    on: '2026-12-08', path: '/products',
+    text: 'The Tutu has its SKUs: S/M is 01 and L/XL is 02 (BTU101-WHT-01, BTU101-PNK-02 and so on). Any product with combined sizes like these now gets numbered SKUs the same way, smallest first.',
+  },
 ]
 
 /** The updates no earlier edition carried, oldest first. `earlier` is the text of past editions. Pure. */
