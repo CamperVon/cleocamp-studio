@@ -396,6 +396,14 @@ export async function GET(req: NextRequest) {
     return suggestStaleCloses()
   })
 
+  // ── 7e. Every night: "Pay ..." to-dos a QuickBooks payment email matches ──
+  // Code only; offered on Home with the payment named (lib/paid-todos.ts).
+  await step('paidTodos', async () => {
+    if (dryRun) return { skipped: 'dry run' }
+    const { suggestPaidCloses } = await import('@/lib/mouse/tidy')
+    return suggestPaidCloses()
+  })
+
   // ── 8. Clear old content nobody needs kept ────────────────
   // A cheap no-op most nights — see lib/mouse/storage-cleanup.ts for the
   // ~60-day gate. dryRun previews counts without touching anything, same as

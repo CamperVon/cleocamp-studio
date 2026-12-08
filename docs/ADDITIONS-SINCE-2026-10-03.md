@@ -1038,6 +1038,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/style-system.ts` (`combinedSizeCodes`), `lib/style-admin.ts` (`assignSkus`, `proposeCode` message), `tests/po-date-and-sizes.test.ts`.
 - **Needs:** nothing.
 
+### Bill-payment emails offer to close the matching "Pay" to-do
+- **Problem:** QuickBooks emails the assistant's inbox each time a bill payment goes out ("Processing payment to X", "700.00 will be withdrawn"), but nothing compared those emails with the to-do list. Paid bills stayed open as "Pay X" to-dos for weeks.
+- **Change:** a nightly code-only step reads the last 45 days of those emails, parses the payee and amount, and finds an open to-do that starts with "Pay", names the payee (company words like LLC or Design aside, possessive s ignored) and, if it gives an amount, gives the same one. When exactly one to-do matches and the email passed DMARC, the to-do is offered on Home with the payment named. A person taps Close, since an email is never an instruction. A to-do kept open after that email is not offered again for it.
+- **Files:** `lib/paid-todos.ts` (`parsePayment`, `paysTodo`, `paidSuggestion`), `lib/mouse/tidy.ts` (`suggestPaidCloses`), `app/api/cron/nightly/route.ts` (step `paidTodos`), `tests/paid-todos.test.ts`.
+- **Needs:** email (inbound, with QuickBooks bill-pay notices going to that inbox).
+
 ---
 
 ## Setup notes for a new install

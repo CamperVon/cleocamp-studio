@@ -346,6 +346,10 @@ export const WHATS_NEW: Update[] = [
     on: '2026-12-08', path: '/products',
     text: 'The Tutu has its SKUs: S/M is 01 and L/XL is 02 (BTU101-WHT-01, BTU101-PNK-02 and so on). Any product with combined sizes like these now gets numbered SKUs the same way, smallest first.',
   },
+  {
+    on: '2026-12-08', path: '/',
+    text: 'When QuickBooks emails that a bill payment is going out, Mouse finds the matching "Pay ..." to-do and offers it on Home under "Mouse thinks these are done", with the payment named. One tap closes it.',
+  },
 ]
 
 /** The updates no earlier edition carried, oldest first. `earlier` is the text of past editions. Pure. */

@@ -153,3 +153,41 @@ export async function suggestStaleCloses(now = new Date()): Promise<{ suggested:
   }
   return { suggested: items.length }
 }
+
+/**
+ * Every night, no model: an open "Pay ..." to-do that a QuickBooks payment
+ * email matches (payee and, where the to-do gives one, amount) is offered
+ * for closing on Home with that payment named (lib/paid-todos.ts, 8 Dec
+ * 2026). Only mail from QuickBooks's own address whose DMARC passed; a
+ * person still taps Close. One kept open after the email is not offered
+ * again for it. A payment matching two to-dos offers neither: that needs a
+ * person.
+ */
+export async function suggestPaidCloses(now = new Date(), opts: { verify?: (emailId: string) => Promise<boolean> } = {}): Promise<{ suggested: number }> {
+  const { parsePayment, paysTodo, paidSuggestion } = await import('@/lib/paid-todos')
+  const verify = opts.verify ?? (async (id: string) => (await (await import('@/lib/mouse/team-mail')).inboundFacts(id)).verified)
+  const [mail, todos] = await Promise.all([
+    db.inboundEmail.findMany({
+      where: { fromAddress: 'quickbooks@notification.intuit.com', subject: { startsWith: 'Processing payment to' }, receivedAt: { gte: new Date(now.getTime() - 45 * 864e5) } },
+      orderBy: { receivedAt: 'asc' },
+      select: { subject: true, text: true, receivedAt: true, raw: true },
+    }),
+    db.actionItem.findMany({ where: { resolved: false, kind: 'TODO' }, select: { id: true, title: true, createdAt: true, closeSuggestion: true, keptOpenAt: true } }),
+  ])
+  let suggested = 0
+  const taken = new Set<string>()
+  for (const m of mail) {
+    const p = parsePayment(m.subject, m.text)
+    if (!p) continue
+    const hits = todos.filter((t) => !taken.has(t.id) && t.createdAt < m.receivedAt && paysTodo(t.title, p))
+    if (hits.length !== 1) continue
+    const t = hits[0]
+    if (t.closeSuggestion?.startsWith('QuickBooks emailed') || (t.keptOpenAt && t.keptOpenAt > m.receivedAt)) continue
+    const emailId = (m.raw as { data?: { email_id?: string } } | null)?.data?.email_id
+    if (!emailId || !(await verify(emailId).catch(() => false))) continue
+    taken.add(t.id)
+    await db.actionItem.update({ where: { id: t.id }, data: { closeSuggestion: paidSuggestion(p, m.receivedAt), closeSuggestedAt: now } })
+    suggested++
+  }
+  return { suggested }
+}
