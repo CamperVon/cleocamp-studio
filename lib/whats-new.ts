@@ -369,6 +369,10 @@ export const WHATS_NEW: Update[] = [
     on: '2026-12-09',
     text: 'When you ask Claude to look up Mouse\'s notes, it now finds a note by any of the words you use, in any order, and by the vendor or product it is filed under. "Cinturificio minimum" used to find nothing.',
   },
+  {
+    on: '2026-12-09', path: '/purchase-orders',
+    text: 'Purchase orders now keep each colour together, smallest size first, on the PDF, the vendor\'s copy and in the app. Before, a colour\'s sizes could be split up by other colours.',
+  },
 ]
 
 /** The updates no earlier edition carried, oldest first. `earlier` is the text of past editions. Pure. */

@@ -4,7 +4,7 @@ import type { Prisma } from '@/generated/prisma/client'
 import type { kitsByProduct } from '@/lib/kits'
 import { renderNotesFull, renderNotesIndex } from '@/lib/mouse/notes'
 import { db } from '@/lib/db'
-import { poLineLabel } from '@/lib/po'
+import { poLineLabel, sortPoLines } from '@/lib/po'
 import { inventoryWritesEnabled } from './tools'
 
 /**
@@ -431,7 +431,7 @@ export async function buildCatalog(opts: { notes?: 'full' | 'index'; catalog?: '
   if (pos.length) {
     L.push('\n## Open purchase orders')
     for (const p of pos) {
-      const lines = p.lines.map((l) => `${l.qtyOrdered} ${l.unit} ${poLineLabel(l)}`).join(', ')
+      const lines = sortPoLines(p.lines).map((l) => `${l.qtyOrdered} ${l.unit} ${poLineLabel(l)}`).join(', ')
       L.push(
         `- PO ${p.poNumber} to ${p.vendor.name}: ${lines}` +
           (p.forProduct ? ` for the ${p.forProduct.name}` : '') +

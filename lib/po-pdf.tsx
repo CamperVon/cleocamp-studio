@@ -1,4 +1,4 @@
-import { poAmounts, poLineAmount, poMoney, poUnitTotals } from '@/lib/po'
+import { poAmounts, poLineAmount, poMoney, poUnitTotals, sortPoLines } from '@/lib/po'
 import path from 'node:path'
 import { Document, Page, Text, View, Image, Font, StyleSheet, renderToBuffer } from '@react-pdf/renderer'
 import { db } from '@/lib/db'
@@ -94,6 +94,8 @@ export async function loadPo(poNumber: string) {
     },
   })
   if (!po) return po
+  // Each colour together, smallest size first (lib/po.ts:sortPoLines).
+  po.lines = sortPoLines(po.lines)
   // A colour not on Shopify still prints with a photo (lib/variant-photos.ts);
   // the PDF is drawn here on the server, so the app's own photos go in as images.
   const { fillPhotos, inlinePhoto } = await import('@/lib/variant-photos')

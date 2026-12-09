@@ -6,7 +6,7 @@ import { chooseDeliverTo } from '@/lib/po-deliver-to'
 import { DUPLICATE_WINDOW_MS, SAME_DELIVERY_WINDOW_MS, isRepeatOf, looksLikeSameDelivery } from '@/lib/inventory-duplicate'
 import { laMidnight } from '@/lib/dates'
 import { planVariantPush, isStaleCountRefusal, localNextCount } from '@/lib/stock-push'
-import { poLineLabel } from '@/lib/po'
+import { poLineLabel, sortPoLines } from '@/lib/po'
 import { asDocLanguage } from '@/lib/po-strings'
 import { nearestId } from '@/lib/near-id'
 
@@ -3419,6 +3419,8 @@ export const TOOLS: Record<string, Tool> = {
         include: { lines: { orderBy: { id: 'asc' }, include: { component: true, productVariant: { include: { product: true, colorway: true } } } } },
       })
       if (!po) return { error: `No purchase order ${i.poNumber}` }
+      // Line N is the Nth row as printed, and the document groups colours.
+      po.lines = sortPoLines(po.lines)
       const revising = po.status !== 'DRAFT'
       if (po.status === 'CANCELLED') {
         return { error: `PO ${po.poNumber} is cancelled — nothing to revise.` }

@@ -1,4 +1,4 @@
-import { poAmounts, poLineAmount, poMoney, poUnitTotals } from '@/lib/po'
+import { poAmounts, poLineAmount, poMoney, poUnitTotals, sortPoLines } from '@/lib/po'
 import { notFound } from 'next/navigation'
 import { PdfButton } from './pdf-button'
 import { db } from '@/lib/db'
@@ -31,6 +31,7 @@ export default async function PurchaseOrderDoc({
     },
   })
   if (!po) notFound()
+  po.lines = sortPoLines(po.lines)
   // A colour not on Shopify still shows a photo (lib/variant-photos.ts).
   await (await import('@/lib/variant-photos')).fillPhotos(db, po.lines)
 
