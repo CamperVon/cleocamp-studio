@@ -353,6 +353,10 @@ export const WHATS_NEW: Update[] = [
     on: '2026-12-09', path: '/purchase-orders',
     text: 'If you have already counted a delivery, tell Mouse and she can mark it received on its PO without adding the stock a second time.',
   },
+  {
+    on: '2026-12-09', path: '/purchase-orders',
+    text: "Mouse can no longer order fabric or trim we already have. Before she drafts a PO, whatever is sitting at the studio or any vendor (leftover rolls at Antonio's, say) comes off the order, and she tells you how much she took off and where. If a count is more than a month old, she asks you to check it's still there before the PO goes out.",
+  },
 ]
 
 /** The updates no earlier edition carried, oldest first. `earlier` is the text of past editions. Pure. */

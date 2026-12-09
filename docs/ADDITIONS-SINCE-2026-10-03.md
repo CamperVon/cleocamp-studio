@@ -1050,6 +1050,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/po-tick.ts` (`tickOffProblems`), `lib/mouse/tools.ts` (`tick_off_po`), `lib/mouse/tool-kinds.ts`, `tests/po-new-line.test.ts`.
 - **Needs:** nothing.
 
+### Material and trim orders take off stock already held
+- **Problem:** the assistant drafted a fabric order for the full quantity a production run needed while its own records showed a third of it sitting as leftover at the sewing factory. The figure was in its context; nothing in the drafting path checked it.
+- **Change:** creating a purchase order, adding a line, or raising a component line's quantity is refused while that component is held anywhere (studio or any vendor) unless the line gives `totalNeeded` (the job's whole need before stock, in the line's unit) or `keepStockReason`. With `totalNeeded`, code takes everything held off and caps the order at what is left, rounded up to a whole purchase unit (rolls convert via the existing unit logic); a smaller order always passes, since quantities are the person's. Lowering a quantity never needs a reason. A line written out as a description that names a held component (full name or supplier style number) is refused too, so the check cannot be sidestepped. The deduction is returned to the assistant to say and kept as an internal note on the order, never in the vendor-facing notes. Counts older than 30 days (by last ledger movement at that place) are still taken off but flagged to confirm before sending. Prompt rule added to match.
+- **Files:** `lib/po-on-hand.ts` (`onHandGate`, `checkComponentLines`, `describedComponent`, `checkDescribedLines`, `stockCheckText`), `lib/mouse/tools.ts` (`create_purchase_order`, `update_purchase_order_lines`), `lib/mouse/prompt.ts`, `tests/po-on-hand.test.ts`.
+- **Needs:** nothing.
+
 ---
 
 ## Setup notes for a new install

@@ -2855,6 +2855,17 @@ export const TOOLS: Record<string, Tool> = {
                 qty: num('Quantity in the purchase unit'),
                 unit: str('e.g. yards, rolls, buttons, pcs'),
                 unitAlt: str('The unit in the second language, for a bilingual order — "pz" beside "pcs", "iarde" beside "yards".'),
+                totalNeeded: num(
+                  'Component lines: what the job needs IN TOTAL, in this line\'s unit, BEFORE any stock ' +
+                  'already held. Required whenever the component is held anywhere (the studio or any ' +
+                  'vendor, leftovers included): code takes everything held off it and refuses a ' +
+                  'quantity above what is left. Check list_component_stock / the catalogue first.',
+                ),
+                keepStockReason: str(
+                  'Component lines: why stock already held is NOT being used, instead of totalNeeded — ' +
+                  'spoken for by another run, the wrong colour, or the person asked for the full amount ' +
+                  'knowing it is there. Their reason, never one you supply.',
+                ),
                 unitCostCents: num(
                   'Price per unit in cents. For a component, omit to use its cost on file. ' +
                   'For a variant there is no cost on file to fall back to — give the quoted ' +
@@ -2926,6 +2937,23 @@ export const TOOLS: Record<string, Tool> = {
           }
         }
       }
+
+      // Stock already held anywhere comes off a material or trim order before
+      // it is drafted (lib/po-on-hand.ts; PO 2429, 9 Dec 2026).
+      const { checkComponentLines, stockCheckText } = await import('@/lib/po-on-hand')
+      const stockGate = await checkComponentLines(
+        rawLines.filter((l) => l.componentId).map((l) => ({
+          componentId: l.componentId, qty: Number(l.qty), unit: String(l.unit ?? ''),
+          totalNeeded: l.totalNeeded ?? null, keepStockReason: l.keepStockReason ?? null,
+        })),
+      )
+      if ('error' in stockGate) return stockGate
+      {
+        const { checkDescribedLines } = await import('@/lib/po-on-hand')
+        const bad = await checkDescribedLines(rawLines.filter((l) => !l.componentId && !l.productVariantId))
+        if (bad) return bad
+      }
+      const stockCheck = stockCheckText(stockGate.results)
 
       // Numbers run on from the highest used. Cleo Camp started at 2356.
       const last = await db.purchaseOrder.findMany({ select: { poNumber: true } })
@@ -3079,6 +3107,11 @@ export const TOOLS: Record<string, Tool> = {
         superseded.push(n)
       }
 
+      // Internal: never the vendor-facing notes (CLAUDE.md §4).
+      if (stockCheck) {
+        await db.note.create({ data: { entityType: 'PURCHASE_ORDER', entityId: po.poNumber, source: 'SYSTEM', content: stockCheck.note } })
+      }
+
       const total = po.lines.reduce((n, l) => n + Number(l.qtyOrdered) * (l.unitCostCents ?? 0), 0)
       const lineName = (l: (typeof po.lines)[number]) =>
         l.component
@@ -3100,8 +3133,10 @@ export const TOOLS: Record<string, Tool> = {
         supersededAndCancelled: superseded.length ? superseded : undefined,
         supersedesNotFound: notFound.length ? notFound : undefined,
         carriedOverFromLastOrder: carriedOver(inherited, !!previous),
+        stockAlreadyHeld: stockCheck?.tell,
         tellTheUser:
           `Drafted as PO ${po.poNumber}. Not sent — open /po/${po.poNumber} to review and print. ` +
+          (stockCheck ? `${stockCheck.tell} ` : '') +
           (superseded.length ? `PO ${superseded.join(' and ')} cancelled, replaced by this one. ` : '') +
           (notFound.length ? `No PO ${notFound.join(' or ')} to cancel — check the number. ` : '') +
           (po.deliverTo
@@ -3312,6 +3347,8 @@ export const TOOLS: Record<string, Tool> = {
                 qty: num('New quantity, if it changed'),
                 unit: str('New unit, if it changed'),
                 unitCostCents: num('New price per unit in cents, if it changed'),
+                totalNeeded: num('When RAISING a component line\'s quantity: the job\'s total need before stock held, as on create_purchase_order.'),
+                keepStockReason: str('When raising a component line\'s quantity: why stock held is not used, as on create_purchase_order.'),
                 newDescription: str('The wording the vendor reads for this line: the whole line for a described one, or in place of the built name for a catalogue product line. Not for component lines.'),
                 patternCode: str(
                   'Which physical pattern this product line is cut from, e.g. "TCO101-P2". One of the ' +
@@ -3341,6 +3378,8 @@ export const TOOLS: Record<string, Tool> = {
                 unit: str('Unit, e.g. "pcs", "yd"'),
                 unitAlt: str('The unit in the second language, on a bilingual order'),
                 unitCostCents: num('Price per unit in cents, if known'),
+                totalNeeded: num('Component lines: the job\'s total need before stock held, as on create_purchase_order. Required when the component is held anywhere.'),
+                keepStockReason: str('Component lines: why stock held is not used, as on create_purchase_order.'),
               },
               required: ['qty', 'unit'],
             },
@@ -3381,6 +3420,36 @@ export const TOOLS: Record<string, Tool> = {
         const { newPoLineProblem } = await import('@/lib/po-new-line')
         const bad = adds.map((l, n) => newPoLineProblem(l, n + 1)).find(Boolean)
         if (bad) return { error: `${bad} Nothing was changed.` }
+      }
+      // Stock already held comes off a component line that is added or raised,
+      // the same as on a new order (lib/po-on-hand.ts). Checked before any
+      // write, so a refusal leaves the order exactly as it was.
+      let stockCheck: { tell: string; note: string } | null = null
+      {
+        const { checkComponentLines, stockCheckText } = await import('@/lib/po-on-hand')
+        const gated: Array<{ componentId: string; qty: number; unit: string; totalNeeded: number | null; keepStockReason: string | null }> = []
+        for (const l of changes) {
+          if (l.qty === undefined) continue
+          const ex = l.lineNumber !== undefined
+            ? po.lines[Number(l.lineNumber) - 1]
+            : po.lines.find((x) => (l.componentId && x.componentId === l.componentId))
+          if (!ex?.componentId) continue
+          const unit = String(l.unit ?? ex.unit)
+          const { unitsPerLineUnit } = await import('@/lib/po-units')
+          const was = Number(ex.qtyOrdered) * unitsPerLineUnit(ex.unit, ex.component)
+          if (Number(l.qty) * unitsPerLineUnit(unit, ex.component) <= was) continue // lowering never needs a reason
+          gated.push({ componentId: ex.componentId, qty: Number(l.qty), unit, totalNeeded: l.totalNeeded ?? null, keepStockReason: l.keepStockReason ?? null })
+        }
+        for (const l of adds as Array<import('@/lib/po-new-line').NewPoLineInput & { totalNeeded?: number; keepStockReason?: string }>) {
+          if (!l.componentId) continue
+          gated.push({ componentId: l.componentId, qty: Number(l.qty), unit: String(l.unit ?? ''), totalNeeded: l.totalNeeded ?? null, keepStockReason: l.keepStockReason ?? null })
+        }
+        const g = await checkComponentLines(gated, po.id)
+        if ('error' in g) return { error: `${g.error} Nothing on PO ${po.poNumber} was changed.` }
+        const { checkDescribedLines } = await import('@/lib/po-on-hand')
+        const bad = await checkDescribedLines((adds as Array<{ description?: string; productVariantId?: string; componentId?: string; keepStockReason?: string }>).filter((l) => !l.componentId && !l.productVariantId))
+        if (bad) return { error: `${bad.error} Nothing on PO ${po.poNumber} was changed.` }
+        stockCheck = stockCheckText(g.results)
       }
       for (const l of changes) {
         // Line number first. Matching a line by its exact free text failed three
@@ -3500,6 +3569,10 @@ export const TOOLS: Record<string, Tool> = {
         })
       }
 
+      if (stockCheck) {
+        await db.note.create({ data: { entityType: 'PURCHASE_ORDER', entityId: po.poNumber, source: 'SYSTEM', content: stockCheck.note } })
+      }
+
       const updated = await db.purchaseOrder.findFirst({
         where: { id: po.id },
         include: { lines: { orderBy: { id: 'asc' }, include: { component: true, productVariant: { include: { product: true, colorway: true } } } } },
@@ -3507,6 +3580,7 @@ export const TOOLS: Record<string, Tool> = {
       const total = updated!.lines.reduce((n, l) => n + Number(l.qtyOrdered) * (l.unitCostCents ?? 0), 0)
       return {
         poNumber: po.poNumber, results,
+        ...(stockCheck ? { stockAlreadyHeld: stockCheck.tell } : {}),
         ...(patternStop ? { patternNotPicked: patternStop.replace(/^Not sent: /, '').replace(/ and send again\.$/, '.') } : {}),
         newTotal: `${po.currency} ${(total / 100).toFixed(2)}`,
         ...(revising

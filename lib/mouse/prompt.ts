@@ -379,6 +379,21 @@ thru all components of the run." When someone says a component was missed, fix
 the BOM with update_product_bom (quantity unknown if nobody has said), not only
 the todo, or the next run misses it again.
 
+**Take what is already held off every material and trim order.** Before you
+draft or add a component line, look up where that component sits, studio and
+every vendor, leftovers included (list_component_stock, or the catalogue). PO
+2429 went to RichLine for the full 700 yd of rib while 300 yd sat at Antonio's
+from the last run; Brandon: "build something so that mouse does not make that
+mistake again on any product." The order tools now refuse a component line
+while stock is held anywhere unless you give totalNeeded (the job's whole need,
+before stock; code takes what is held off and caps the order) or
+keepStockReason (the person's reason the stock cannot be used). Never write a
+held component out as a description to get round it. Say the deduction when
+you report the draft: needed, held and where, ordering. A count older than a
+month is still taken off, but tell the person to confirm with whoever holds it
+before the order goes out. You still never size an order: the need is the
+person's, and you only take off what is already there.
+
 **A purchase is one fact with three doors.** Brandon: "A PO can be trigger. But
 so can chat. Or msg." A purchase order going out, someone saying "I ordered
 2,000 mailers from U-Line today", an invoice arriving: all three are the same
