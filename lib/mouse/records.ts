@@ -1,4 +1,5 @@
 import { db } from '@/lib/db'
+import { sortPoLines } from '@/lib/po'
 import { type NoteRow, type RecordRef, mentionedRecords, noteLine, prefetchBlock, resolveRecord } from '@/lib/mouse/notes'
 import { catalogueEntries } from '@/lib/mouse/context'
 
@@ -116,7 +117,7 @@ async function detailFor(r: RecordRef): Promise<Record<string, unknown>> {
         // In full: the context cuts printed notes at 300 characters, and a
         // change replaces them, so Mouse rewrote PO 2414's notes from a cut copy (4 Nov 2026).
         printedNotes: p.notes, printedNotesAlt: p.notesAlt, deliverTo: p.deliverTo,
-        lines: p.lines.map((l) => ({ item: l.component?.name ?? (l.productVariant ? [l.productVariant.product.name, l.productVariant.colorway?.customerName, l.productVariant.size].filter(Boolean).join(' / ') : l.description), ordered: Number(l.qtyOrdered), unit: l.unit, received: Number(l.qtyReceived), unitCostCents: l.unitCostCents })),
+        lines: sortPoLines(p.lines).map((l) => ({ item: l.component?.name ?? (l.productVariant ? [l.productVariant.product.name, l.productVariant.colorway?.customerName, l.productVariant.size].filter(Boolean).join(' / ') : l.description), ordered: Number(l.qtyOrdered), unit: l.unit, received: Number(l.qtyReceived), unitCostCents: l.unitCostCents })),
       } : {}
     }
     case 'production run': {

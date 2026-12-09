@@ -2,7 +2,7 @@ import { TZDate } from '@date-fns/tz'
 import { z } from 'zod'
 import type { Prisma } from '@/generated/prisma/client'
 import type { LiveStock } from '@/lib/mcp/live-stock'
-import { poAmounts, poLineLabel } from '@/lib/po'
+import { poAmounts, poLineLabel, sortPoLines } from '@/lib/po'
 import { LINES, nextVersion, parseStyle } from '@/lib/style-system'
 
 /**
@@ -381,7 +381,7 @@ export const getPurchaseOrder = tool({
       depositPercent: po.depositPercent, depositPaid: laDate(po.depositPaidAt), netDaysAfterDelivery: po.netDaysAfterDelivery,
       // Printed on the vendor's copy (CLAUDE.md §4): only what someone wrote to them.
       notesToVendor: po.notes,
-      lines: po.lines.map((l) => {
+      lines: sortPoLines(po.lines).map((l) => {
         const v = l.productVariant
         const snap = l.snapshotAt != null
         return {

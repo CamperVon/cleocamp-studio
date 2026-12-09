@@ -372,6 +372,10 @@ export const WHATS_NEW: Update[] = [
     on: '2026-12-09', path: '/',
     text: "The Daily Cheese is easier to read at the bottom: late deliveries are one per line with how many days late, draft POs are listed as not sent instead of late, and old to-dos show only the ones about money or stock running low, with one button to keep or close the rest on Home.",
   },
+  {
+    on: '2026-12-09', path: '/purchase-orders',
+    text: 'Purchase orders now keep each colour together, smallest size first, on the PDF, the vendor\'s copy and in the app. Before, a colour\'s sizes could be split up by other colours.',
+  },
 ]
 
 /** The updates no earlier edition carried, oldest first. `earlier` is the text of past editions. Pure. */

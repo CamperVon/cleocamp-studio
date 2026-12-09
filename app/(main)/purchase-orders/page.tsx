@@ -1,5 +1,5 @@
 import { db } from '@/lib/db'
-import { poLineLabel } from '@/lib/po'
+import { poLineLabel, sortPoLines } from '@/lib/po'
 import { asSkuDisplayMode, lineView } from '@/lib/po-snapshot'
 import { paymentStages } from '@/lib/payments'
 import { Page, Card, Chip, Empty, Money, Stat } from '@/app/ui/primitives'
@@ -35,6 +35,7 @@ export default async function PurchaseOrders() {
       lines: { orderBy: { id: 'asc' }, include: { component: true, productVariant: { include: { product: true, colorway: true } } } },
     },
   })
+  for (const p of pos) p.lines = sortPoLines(p.lines)
   const defaults = await db.documentDefaults.findUnique({ where: { id: 'singleton' }, select: { skuDisplayMode: true } })
   const skuMode = asSkuDisplayMode(defaults?.skuDisplayMode)
 

@@ -1074,6 +1074,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/mcp/tools.ts` (`noteWords`, `search_notes`), `tests/mcp-connector.test.ts`.
 - **Needs:** nothing.
 
+### Purchase order lines grouped by colour, then size
+- **Problem:** order lines printed in the order they were added, so a colour's sizes could be split up (Small, then other colours, then that colour's Large), and sizes added later landed at the bottom. Vendors read the document colour by colour.
+- **Change:** a pure `sortPoLines` puts every line of one colour (product + colourway, or the sent snapshot's product and colour) together, smallest size first (XXS, XS, S, M, L, XL, then 00, 0, 1, 2, 3..., one size last, unknown sizes after in entered order). Colours keep the order they first appear in, and component or written-out lines stay where they were. Applied to the PDF (and so the emailed attachment), the vendor web page, the PO list, the connector's `get_purchase_order`, the assistant's context and records, and the assistant's line-number edits, so "line 3" still means the third printed row.
+- **Files:** `lib/po.ts` (`sizeRank`, `sortPoLines`), `lib/po-pdf.tsx`, `app/po/[poNumber]/page.tsx`, `app/(main)/purchase-orders/page.tsx`, `lib/mcp/tools.ts`, `lib/mouse/context.ts`, `lib/mouse/records.ts`, `lib/mouse/tools.ts` (`update_purchase_order_lines`), `tests/po-line-order.test.ts`.
+- **Needs:** nothing.
+
 ### Daily digest: one item per line, drafts never "late", stale to-dos cut to what costs money
 - **Problem:** the lower half of the daily digest email ran its lists together as one paragraph of links separated by semicolons. Thirty-odd stale to-dos (open three weeks or more) filled half a phone screen and could not be scanned, and a draft purchase order that had never been sent was listed under "Late deliveries".
 - **Change:** every "Later" group, and the tidy-up list, renders as a table with one item per row and how late or how old on the right (late in red). Draft POs get their own group, "Draft POs not sent yet", with the day they were made; a draft is never counted as late. Stale to-dos show a count, at most three picked by fixed words (money first: pay, paid, payment, invoice, a dollar amount; then stock: running low, reorder, restock, sold out), oldest first, and one button to the home page's "Still needed?" list (now anchored `#still-needed`), saying how many more are about money. Multi-product PO lines name two products and "N more".
