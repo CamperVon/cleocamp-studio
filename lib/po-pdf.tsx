@@ -81,11 +81,26 @@ const styles = StyleSheet.create({
   totalRow: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: 10, paddingTop: 6, borderTopWidth: 1, borderTopColor: '#14181A' },
   notes: { marginTop: 28, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#DEDFDB', fontSize: 9, color: '#5C6663' },
   footer: { marginTop: 20, fontSize: 8.5, color: '#8B9491' },
+  refs: { marginTop: 22, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#DEDFDB' },
+  refRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 14 },
+  refPhoto: { width: 260, maxHeight: 360, objectFit: 'contain' },
+  refCaption: { marginTop: 3, fontSize: 8, color: '#6A736F', maxWidth: 260 },
 })
 
-export type PoForPdf = NonNullable<Awaited<ReturnType<typeof loadPo>>>
+/**
+ * photos: kept files linked to the order that print under Reference
+ * (lib/po-files.ts). Optional, so a test's hand-built order prints without.
+ */
+export type PoForPdf = NonNullable<Awaited<ReturnType<typeof loadPoRow>>> & { photos?: Array<{ title: string; src: string }> }
 
-export async function loadPo(poNumber: string) {
+export async function loadPo(poNumber: string): Promise<PoForPdf | null> {
+  const po = await loadPoRow(poNumber)
+  if (!po) return po
+  const { poFiles, pdfPhotos } = await import('@/lib/po-files')
+  return Object.assign(po, { photos: pdfPhotos(await poFiles(po.id)) })
+}
+
+async function loadPoRow(poNumber: string) {
   const po = await db.purchaseOrder.findFirst({
     where: { poNumber },
     include: {
@@ -276,6 +291,27 @@ export function PurchaseOrderDoc({ po, content }: { po: PoForPdf; content: DocCo
             {bilingual
               ? notesAlt.map((n, i) => <Text key={`alt-${i}`} style={{ marginBottom: 3 }}>{'• ' + n}</Text>)
               : null}
+          </View>
+        ) : null}
+
+        {/* Photos kept on the order (lib/po-files.ts): the print the vendor
+            is matching, say. Whole, never cropped, and kept together with
+            their captions so a photo does not split from its name. */}
+        {po.photos?.length ? (
+          // Kept whole when it is one row (two photos at most): a heading
+          // alone at the foot of page 1, its photo on page 2, reads as a
+          // missing picture. More than a row may break between photos.
+          <View style={styles.refs} wrap={po.photos.length > 2}>
+            <Text style={styles.addrLabel}>{t('reference')}</Text>
+            <View style={styles.refRow}>
+              {po.photos.map((p, i) => (
+                <View key={i} wrap={false}>
+                  {/* eslint-disable-next-line jsx-a11y/alt-text -- react-pdf's Image takes no alt */}
+                  <Image src={p.src} style={styles.refPhoto} />
+                  <Text style={styles.refCaption}>{p.title}</Text>
+                </View>
+              ))}
+            </View>
           </View>
         ) : null}
 

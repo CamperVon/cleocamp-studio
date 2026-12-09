@@ -3635,7 +3635,9 @@ export const TOOLS: Record<string, Tool> = {
         'copy went to Cleo with nobody else on it, which he then had to ask for by hand. ' +
         'When this is a cut-and-sew order (its lines are finished units, not components), a ' +
         'real send to the vendor also walks the product\'s BOM and files a dated todo for any ' +
-        "component still short of what this run needs — see planComponentKickoff.",
+        "component still short of what this run needs — see planComponentKickoff. " +
+        'Any file kept on the order (keep_file or attach_file_to_po) goes with it: photos print on the PDF ' +
+        'under Reference and every kept file is attached to the email too.',
       input_schema: {
         type: 'object',
         properties: {
@@ -3706,6 +3708,11 @@ export const TOOLS: Record<string, Tool> = {
       const { renderPurchaseOrderPdf } = await import('@/lib/po-pdf')
       const pdf = await renderPurchaseOrderPdf(po.poNumber)
       if (!pdf) { await unfreezePoLines(frozen); return { sent: false, reason: 'could not generate the PDF' } }
+      // Files kept on the order (a photo of the print, a spec) go with it,
+      // beside the PDF that already prints the photos (lib/po-files.ts).
+      const { poFiles, poEmailAttachments } = await import('@/lib/po-files')
+      const kept = poEmailAttachments(await poFiles(po.id))
+      if ('problem' in kept) { await unfreezePoLines(frozen); return { sent: false, reason: kept.problem } }
 
       // The covering email follows the document. Sending a Spanish purchase
       // order under an English email is half a job, and the half that arrives
@@ -3783,9 +3790,10 @@ export const TOOLS: Record<string, Tool> = {
         to, cc,
         subject,
         text: body,
-        attachments: [{ filename: `PO-${po.poNumber}.pdf`, content: pdf }],
+        attachments: [{ filename: `PO-${po.poNumber}.pdf`, content: pdf }, ...kept.attachments],
       })
       if (!res.sent) { await unfreezePoLines(frozen); return { sent: false, reason: res.reason } }
+      const withFiles = kept.titles.length ? ` With ${kept.titles.map((x) => `"${x}"`).join(', ')} attached.` : ''
 
       // EMAIL_DRY_RUN stubs the SEND, not the consequences. Exercising this
       // tool against a real order still moved it to SENT and stamped orderedAt,
@@ -3796,7 +3804,7 @@ export const TOOLS: Record<string, Tool> = {
       if ((res as { dryRun?: boolean }).dryRun) {
         await unfreezePoLines(frozen)
         return {
-          sent: true, to, cc, dryRun: true, markedSent: false,
+          sent: true, to, cc, dryRun: true, markedSent: false, ...(kept.titles.length ? { attached: kept.titles } : {}),
           tellTheUser: `EMAIL_DRY_RUN is set: nothing was sent and PO ${po.poNumber} was left as ${po.status.toLowerCase()}.`,
         }
       }
@@ -3818,7 +3826,7 @@ export const TOOLS: Record<string, Tool> = {
           sent: true, to, cc, markedSent: false,
           tellTheUser:
             `Sent PO ${po.poNumber} as a PDF to ${to.join(', ')}${cc.length ? `, cc ${cc.join(', ')}` : ''}. ` +
-            `${po.vendor.name} has NOT been emailed and the order is still ${po.status.toLowerCase()}.`,
+            `${po.vendor.name} has NOT been emailed and the order is still ${po.status.toLowerCase()}.${withFiles}`,
         }
       }
 
@@ -3863,7 +3871,7 @@ export const TOOLS: Record<string, Tool> = {
         sent: true, to, cc, markedSent: true,
         componentKickoff: kickoffs.length ? kickoffs : undefined,
         tellTheUser:
-          `Sent PO ${po.poNumber} to ${po.vendor.name} (${po.vendor.email}), cc Cleo and Brandon. Marked SENT.` +
+          `Sent PO ${po.poNumber} to ${po.vendor.name} (${po.vendor.email}), cc Cleo and Brandon. Marked SENT.${withFiles}` +
           (newTodos.length
             ? ` Also filed ${newTodos.length} component ${newTodos.length === 1 ? 'todo' : 'todos'} this order needs to get going: ` +
               newTodos.map((l) => `${l.componentName}${l.orderBy ? ` by ${l.orderBy.toISOString().slice(0, 10)}` : ''}`).join(', ') + '.'
@@ -7085,10 +7093,10 @@ export const TOOLS: Record<string, Tool> = {
           filename: str('Only when more than one file was just sent: which one, by its filename'),
           links: {
             type: 'array' as const,
-            description: 'What it is about: each a product, component or vendor id from your context.',
+            description: 'What it is about: each a product, component or vendor id from your context, or a purchase order by number. A photo kept on a PO prints on its PDF and goes with the PO email.',
             items: {
               type: 'object' as const,
-              properties: { kind: { type: 'string' as const, enum: ['product', 'component', 'vendor'] }, id: str('The record id') },
+              properties: { kind: { type: 'string' as const, enum: ['product', 'component', 'vendor', 'purchase_order'] }, id: str('The record id, or for a purchase order its number') },
               required: ['kind', 'id'],
             },
           },
@@ -7102,6 +7110,32 @@ export const TOOLS: Record<string, Tool> = {
       // chat: lib/files.ts keepChatFile.
       const { keepChatFile } = await import('@/lib/files')
       return keepChatFile(ctx?.threadId, i)
+    },
+  },
+
+  attach_file_to_po: {
+    def: {
+      name: 'attach_file_to_po',
+      description:
+        'Put a file already kept in Files on a purchase order, so it goes out with it: a photo prints on the PO ' +
+        'PDF under Reference, and every file on the order is attached to the PO email as well (Brandon, 9 Dec ' +
+        '2026: "add the photo to the PO"). For a file just sent in this chat, use keep_file with a purchase_order ' +
+        'link instead. Name the file by its title or id; if none or several match, nothing changes and you get ' +
+        'the list to ask from. remove: true takes it off the order (the file stays in Files). On a PO already ' +
+        'sent, the vendor has the old copy: say so, and offer to send it again; do not send unless asked.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          poNumber: str('The PO number, e.g. 2431'),
+          file: str('The kept file, by its title or id'),
+          remove: { type: 'boolean' as const, description: 'Take the file off the order instead' },
+        },
+        required: ['poNumber', 'file'],
+      },
+    },
+    run: async (i) => {
+      const { attachFileToPo } = await import('@/lib/po-files')
+      return attachFileToPo({ poNumber: String(i.poNumber ?? ''), file: String(i.file ?? ''), remove: i.remove === true })
     },
   },
 
@@ -7124,10 +7158,10 @@ export const TOOLS: Record<string, Tool> = {
           url: str('The whole https:// link, exactly as given'),
           links: {
             type: 'array' as const,
-            description: 'What it is about: each a product, component or vendor id from your context.',
+            description: 'What it is about: each a product, component or vendor id from your context, or a purchase order by number. A photo kept on a PO prints on its PDF and goes with the PO email.',
             items: {
               type: 'object' as const,
-              properties: { kind: { type: 'string' as const, enum: ['product', 'component', 'vendor'] }, id: str('The record id') },
+              properties: { kind: { type: 'string' as const, enum: ['product', 'component', 'vendor', 'purchase_order'] }, id: str('The record id, or for a purchase order its number') },
               required: ['kind', 'id'],
             },
           },

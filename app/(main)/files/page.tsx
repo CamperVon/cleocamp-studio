@@ -1,6 +1,6 @@
 import { Card, Fold, Page } from '@/app/ui/primitives'
 import { db } from '@/lib/db'
-import { FILE_TYPES, linkTargets, recordHref, sizeLabel } from '@/lib/files'
+import { FILE_TYPES, linkTargets, poLinkName, recordHref, sizeLabel } from '@/lib/files'
 import { FileDetails, UploadFile } from './file-controls'
 
 export const dynamic = 'force-dynamic'
@@ -20,15 +20,16 @@ export default async function Files() {
   ])
   // Names for every linked record, including any no longer active.
   const ids = (k: string) => [...new Set(files.flatMap((f) => f.links.filter((l) => l.kind === k).map((l) => l.recordId)))]
-  const [ps, cs, vs] = await Promise.all([
+  const [ps, cs, vs, pos] = await Promise.all([
     db.product.findMany({ where: { id: { in: ids('product') } }, select: { id: true, name: true } }),
     db.component.findMany({ where: { id: { in: ids('component') } }, select: { id: true, name: true } }),
     db.vendor.findMany({ where: { id: { in: ids('vendor') } }, select: { id: true, name: true } }),
+    db.purchaseOrder.findMany({ where: { id: { in: ids('purchase_order') } }, select: { id: true, poNumber: true, vendor: { select: { name: true } } } }),
   ])
-  const name = new Map([...ps, ...cs, ...vs].map((r) => [r.id, r.name]))
+  const name = new Map([...ps, ...cs, ...vs, ...pos.map((p) => ({ id: p.id, name: poLinkName(p.poNumber, p.vendor.name) }))].map((r) => [r.id, r.name]))
 
   return (
-    <Page title="Files" lede="Colour cards, spec sheets and links (a style's Google Drive folder, say), kept for good. Each shows on the rows it is linked to. Tell Mouse to keep a file you send it or a link, or add one here.">
+    <Page title="Files" lede="Colour cards, spec sheets and links (a style's Google Drive folder, say), kept for good. Each shows on the rows it is linked to; a photo linked to a purchase order prints on it and goes with the PO email. Tell Mouse to keep a file you send it or a link, or add one here.">
       <Card>
         <Fold summary={<span className="text-sm font-medium text-accent">+ Keep a file</span>}>
           <UploadFile targets={targets} />

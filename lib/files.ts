@@ -20,7 +20,14 @@ export const FILE_TYPES: Record<string, string> = {
   'text/csv': 'CSV',
 }
 
-export const LINK_KINDS = ['product', 'component', 'vendor'] as const
+/**
+ * What a kept file can be linked to. A purchase order since 9 Dec 2026
+ * (Brandon: "add the photo to the PO", for the print Nancy asked to see with
+ * the order): a PHOTO linked to a PO prints on the vendor's PDF under
+ * Reference, and every file linked to it goes with the PO email
+ * (lib/po-files.ts). recordId is the order's id, never its number.
+ */
+export const LINK_KINDS = ['product', 'component', 'vendor', 'purchase_order'] as const
 export type LinkKind = (typeof LINK_KINDS)[number]
 
 /** Why a file cannot be kept, or null if it can. Pure. */
@@ -40,6 +47,8 @@ export function sizeLabel(bytes: number): string {
 export function recordHref(kind: string, id: string): string {
   // A link pinned to the Drive page under a section (lib/drive.ts).
   if (kind === 'drive') return '/drive'
+  // app/po/[poNumber] also opens by the order's id.
+  if (kind === 'purchase_order') return `/po/${id}`
   return `/${kind === 'product' ? 'products' : kind === 'component' ? 'components' : 'vendors'}#rec-${id}`
 }
 
@@ -86,12 +95,19 @@ export function pickAttachments<T extends { id: string; title: string; filename:
 
 /** Every record a file can be linked to, A to Z, for the pickers. */
 export async function linkTargets() {
-  const [products, components, vendors] = await Promise.all([
+  const [products, components, vendors, pos] = await Promise.all([
     db.product.findMany({ where: { status: { not: 'SUNSETTED' } }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
     db.component.findMany({ where: { active: true }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
     db.vendor.findMany({ where: { active: true }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
+    // Orders still being written or out with the vendor, newest first.
+    db.purchaseOrder.findMany({ where: { status: { in: ['DRAFT', 'SENT', 'PARTIALLY_RECEIVED'] } }, select: { id: true, poNumber: true, vendor: { select: { name: true } } }, orderBy: { createdAt: 'desc' }, take: 60 }),
   ])
-  return { product: products, component: components, vendor: vendors }
+  return { product: products, component: components, vendor: vendors, purchase_order: pos.map((p) => ({ id: p.id, name: poLinkName(p.poNumber, p.vendor.name) })) }
+}
+
+/** How a purchase order reads in a list of linked records. Pure. */
+export function poLinkName(poNumber: string, vendorName: string): string {
+  return `PO ${poNumber} · ${vendorName}`
 }
 
 /** For each record, the files linked to it: { recordId: [{ id, title }] }. */
@@ -239,12 +255,24 @@ export async function keepChatFile(
   return { kept: true, id: r.id, file: a.filename, linked: links.length, tellTheUser: `Kept "${title}" (${a.filename}) in Files${links.length ? `, linked to ${links.length} record${links.length === 1 ? '' : 's'}` : ''}.` }
 }
 
+/** "PO 2431", "po2431", "#2431" or "2431" → "2431". Pure. */
+export function poNumberOf(s: string): string {
+  return s.trim().replace(/^(?:PO\s*#?|#)\s*/i, '')
+}
+
 /** Links that point at real records, or the first that does not. */
 export async function checkLinks(links: Array<{ kind: string; recordId: string }>): Promise<{ ok: Array<{ kind: LinkKind; recordId: string }> } | { error: string }> {
   const ok: Array<{ kind: LinkKind; recordId: string }> = []
   for (const l of links) {
-    if (!(LINK_KINDS as readonly string[]).includes(l.kind)) return { error: `A file links to a product, component or vendor, not "${l.kind}".` }
+    if (!(LINK_KINDS as readonly string[]).includes(l.kind)) return { error: `A file links to a product, component, vendor or purchase order, not "${l.kind}".` }
     const kind = l.kind as LinkKind
+    if (kind === 'purchase_order') {
+      // By id, or by its number ("2431", "PO 2431"): the link keeps the id.
+      const po = await db.purchaseOrder.findFirst({ where: { OR: [{ id: l.recordId }, { poNumber: poNumberOf(l.recordId) }] }, select: { id: true } })
+      if (!po) return { error: `No purchase order ${l.recordId}.` }
+      if (!ok.some((x) => x.kind === kind && x.recordId === po.id)) ok.push({ kind, recordId: po.id })
+      continue
+    }
     const found = kind === 'product' ? await db.product.findUnique({ where: { id: l.recordId }, select: { id: true } })
       : kind === 'component' ? await db.component.findUnique({ where: { id: l.recordId }, select: { id: true } })
       : await db.vendor.findUnique({ where: { id: l.recordId }, select: { id: true } })

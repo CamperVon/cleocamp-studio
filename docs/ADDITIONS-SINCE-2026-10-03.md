@@ -1086,6 +1086,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/mouse/daily-cheese.ts` (`pickStale`, `arrange`, `whenLabel`, `render`), `app/ui/suggested-closes.tsx`, `app/(main)/page.tsx`, `tests/daily-cheese-layout.test.ts`.
 - **Needs:** email.
 
+### Files kept on a purchase order go out with it
+- **Problem:** a supplier asked for a photo of the print being reordered "with the order", and a purchase order could carry only its lines and notes. The photo had to go in a second email that could go missing or arrive without the order, and the assistant said it had no way to attach one.
+- **Change:** a purchase order is now something a kept file can be linked to (`purchase_order`, by id, found by number). A JPEG or PNG on the order prints on the PO PDF and web page under Reference (localised label), whole and kept with its heading; every linked file with bytes is attached to the PO email beside the PDF, refused before sending if they total over 20 MB. The assistant gets `attach_file_to_po` (link or remove a kept file by title or id; says when a sent order needs resending), `keep_file`/`keep_link` can link straight to a PO, the PO page has "+ Add a file", Files lists and links orders, and `scripts/attach-po-file.ts` does it from a terminal.
+- **Files:** `lib/po-files.ts`, `lib/files.ts` (`LINK_KINDS`, `poNumberOf`, `poLinkName`, `checkLinks`, `recordHref`, `linkTargets`), `lib/po-pdf.tsx`, `lib/po-strings.ts`, `app/po/[poNumber]/page.tsx`, `app/(main)/files/page.tsx`, `app/(main)/files/file-controls.tsx`, `lib/mouse/tools.ts` (`attach_file_to_po`, `send_purchase_order`, `keep_file`, `keep_link`), `lib/mouse/tool-kinds.ts`, `scripts/attach-po-file.ts`, `tests/po-files.test.ts`.
+- **Needs:** email, for the attachments.
+
 ---
 
 ## Setup notes for a new install

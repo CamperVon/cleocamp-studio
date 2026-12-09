@@ -375,6 +375,9 @@ export const WHATS_NEW: Update[] = [
   {
     on: '2026-12-09', path: '/purchase-orders',
     text: 'Purchase orders now keep each colour together, smallest size first, on the PDF, the vendor\'s copy and in the app. Before, a colour\'s sizes could be split up by other colours.',
+  },  {
+    on: '2026-12-09', path: '/purchase-orders',
+    text: 'A photo can now go on a purchase order: it prints on the PO under Reference and is attached to the PO email, so a vendor gets the picture with the order. Use "+ Add a file" at the bottom of the PO, or send Mouse the photo and say which PO.',
   },
 ]
 
