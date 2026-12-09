@@ -2537,6 +2537,51 @@ export const TOOLS: Record<string, Tool> = {
     },
   },
 
+  tick_off_po: {
+    def: {
+      name: 'tick_off_po',
+      description:
+        'Mark what arrived on a purchase order as received WITHOUT changing stock, for a delivery ' +
+        'whose stock is already right because someone counted after it came in (8 Dec 2026: the ' +
+        'Tutus on PO 2424 had been counted before the receipt was logged, so a RECEIVED entry ' +
+        'added them twice and a COUNTED had to put them back). Only then: a delivery nobody has ' +
+        'counted is logged with log_inventory_event, which adds the stock and ticks the PO in one go. ' +
+        'Refuses more than the PO still owes for any item, and then ticks off nothing.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          purchaseOrderNumber: { type: 'string' as const, description: 'The PO number, e.g. "2424"' },
+          items: {
+            type: 'array' as const,
+            description: 'What arrived: one entry per variant or component',
+            items: {
+              type: 'object' as const,
+              properties: {
+                productVariantId: { type: 'string' as const },
+                componentId: { type: 'string' as const },
+                qty: { type: 'number' as const, description: 'How many arrived, in the unit stock is counted in' },
+              },
+              required: ['qty'],
+            },
+          },
+        },
+        required: ['purchaseOrderNumber', 'items'],
+      },
+    },
+    run: async (i) => {
+      const po = String(i.purchaseOrderNumber ?? '').replace(/\D/g, '')
+      const items = ((i.items as import('@/lib/po-tick').TickItem[] | undefined) ?? [])
+      const { tickOffProblems } = await import('@/lib/po-tick')
+      const { owedOnPo, receiveOnPo } = await import('@/lib/po-receipts')
+      const shape = tickOffProblems(po, items)
+      const problems = shape.length ? shape : tickOffProblems(po, items, await Promise.all(items.map((x) => owedOnPo(po, x))))
+      if (problems.length) return { applied: false, error: `Nothing was ticked off. ${problems.join(' ')} Ask the person which is right.` }
+      const done: string[] = []
+      for (const x of items) done.push((await receiveOnPo(po, x, x.qty!)).message)
+      return { applied: true, stockChanged: false, purchaseOrder: done }
+    },
+  },
+
   update_colorway: {
     def: {
       name: 'update_colorway',

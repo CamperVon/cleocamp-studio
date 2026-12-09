@@ -349,6 +349,9 @@ export const WHATS_NEW: Update[] = [
   {
     on: '2026-12-08', path: '/',
     text: 'When QuickBooks emails that a bill payment is going out, Mouse finds the matching "Pay ..." to-do and offers it on Home under "Mouse thinks these are done", with the payment named. One tap closes it.',
+  },  {
+    on: '2026-12-09', path: '/purchase-orders',
+    text: 'If you have already counted a delivery, tell Mouse and she can mark it received on its PO without adding the stock a second time.',
   },
 ]
 

@@ -96,6 +96,7 @@ export const TOOL_KINDS: Record<string, ToolKind> = {
   remove_contact: 'changes',
   rename_variant_sizes: 'changes',
   remove_unused_variants: 'changes',
+  tick_off_po: 'changes', // 9 Dec 2026: a PO received without adding stock, when it was counted already
   resolve_item: 'changes',
   retire_note: 'changes',
   save_contact: 'changes',

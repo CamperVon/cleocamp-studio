@@ -1044,6 +1044,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/paid-todos.ts` (`parsePayment`, `paysTodo`, `paidSuggestion`), `lib/mouse/tidy.ts` (`suggestPaidCloses`), `app/api/cron/nightly/route.ts` (step `paidTodos`), `tests/paid-todos.test.ts`.
 - **Needs:** email (inbound, with QuickBooks bill-pay notices going to that inbox).
 
+### Mark a PO received without touching stock
+- **Problem:** the only way to mark a purchase order received was to log a receipt, which also adds stock. When a delivery had been counted before its receipt was logged, the assistant had to add the stock and then reset it with a count, so the ledger showed a brief double.
+- **Change:** a `tick_off_po` tool marks the PO lines received using the existing receipt logic (`receiveOnPo`) and writes no stock entry. Its description limits it to deliveries already counted. It refuses an item that isn't an open line or more than the PO still owes, and then marks nothing.
+- **Files:** `lib/po-tick.ts` (`tickOffProblems`), `lib/mouse/tools.ts` (`tick_off_po`), `lib/mouse/tool-kinds.ts`, `tests/po-new-line.test.ts`.
+- **Needs:** nothing.
+
 ---
 
 ## Setup notes for a new install
