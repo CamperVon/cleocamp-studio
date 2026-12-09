@@ -10,8 +10,10 @@ type Item = { id: string; title: string; why: string }
  * "Mouse thinks these are done" — the weekly review's suggestions, one tap
  * each to close or keep. Nothing here is closed until someone taps.
  */
-export function SuggestedCloses({ items, showReview = false, heading, closeAll = true }: {
+export function SuggestedCloses({ items, showReview = false, heading, closeAll = true, id }: {
   items: Item[]; showReview?: boolean
+  /** Where a link lands: the Daily Cheese opens "Still needed?" at #still-needed. */
+  id?: string
   /** "Still needed?" for to-dos open three weeks (lib/mouse/tidy.ts suggestStaleCloses), asked one by one. */
   heading?: string; closeAll?: boolean
 }) {
@@ -22,7 +24,7 @@ export function SuggestedCloses({ items, showReview = false, heading, closeAll =
 
   if (!items.length && !showReview) return null
   return (
-    <section className="overflow-hidden rounded-xl border border-line bg-surface">
+    <section id={id} className="scroll-mt-4 overflow-hidden rounded-xl border border-line bg-surface">
       <div className="flex items-center gap-2 border-b border-line px-4 py-3 sm:px-5">
         <MouseFace size={24} />
         <h2 className="flex-1 font-serif text-[17px] italic text-accent">

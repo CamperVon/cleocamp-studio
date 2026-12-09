@@ -368,6 +368,9 @@ export const WHATS_NEW: Update[] = [
   {
     on: '2026-12-09',
     text: 'When you ask Claude to look up Mouse\'s notes, it now finds a note by any of the words you use, in any order, and by the vendor or product it is filed under. "Cinturificio minimum" used to find nothing.',
+  },  {
+    on: '2026-12-09', path: '/',
+    text: "The Daily Cheese is easier to read at the bottom: late deliveries are one per line with how many days late, draft POs are listed as not sent instead of late, and old to-dos show only the ones about money or stock running low, with one button to keep or close the rest on Home.",
   },
 ]
 

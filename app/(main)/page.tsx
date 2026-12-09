@@ -386,7 +386,7 @@ export default async function Today() {
       </Card>
 
       <SuggestedCloses items={suggestedCloses.filter((i) => !i.closeSuggestion!.endsWith(STILL_NEEDED)).map((i) => ({ id: i.id, title: i.title, why: i.closeSuggestion! }))} />
-      <SuggestedCloses heading="Still needed?" closeAll={false} items={suggestedCloses.filter((i) => i.closeSuggestion!.endsWith(STILL_NEEDED)).map((i) => ({ id: i.id, title: i.title, why: i.closeSuggestion! }))} />
+      <SuggestedCloses id="still-needed" heading="Still needed?" closeAll={false} items={suggestedCloses.filter((i) => i.closeSuggestion!.endsWith(STILL_NEEDED)).map((i) => ({ id: i.id, title: i.title, why: i.closeSuggestion! }))} />
 
       {/* Mouse's own questions. The only list on this page Cleo can clear by
           answering, so it comes first and it is answerable in place. */}

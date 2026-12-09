@@ -45,6 +45,8 @@ export type Item = {
   pressing?: boolean
   /** For a stock line: the soonest order-by date, if any. */
   orderBy?: Date
+  /** For a draft PO: the day it was made. A draft is unsent, never "late". */
+  since?: Date
 }
 
 /**
@@ -130,9 +132,9 @@ const shortDate = (d: Date) => SHORT_DATE.format(new Date(isoDay(d) + 'T00:00:00
 const dayMonth = (d: Date) => DAY_MONTH.format(new Date(isoDay(d) + 'T00:00:00Z'))
 
 /** The deadline on a line: "Today", "Tomorrow", "By Tue 8 Dec", "5 days late". Pure. */
-export function whenLabel(i: Pick<Item, 'on' | 'tag' | 'kind' | 'orderBy'>, today: Date): string {
+export function whenLabel(i: Pick<Item, 'on' | 'tag' | 'kind' | 'orderBy' | 'since'>, today: Date): string {
   if (i.tag === 'URGENT') return 'Urgent'
-  if (i.tag === 'DRAFT') return 'Draft'
+  if (i.tag === 'DRAFT') return i.since ? `Draft since ${dayMonth(i.since)}` : 'Draft'
   if (i.kind === 'support' || i.kind === 'wholesale') return 'Today'
   if (i.kind === 'stock') return i.orderBy && i.orderBy >= today ? `By ${shortDate(i.orderBy)}` : 'This week'
   const late = daysLate(i.on, today)
@@ -265,7 +267,10 @@ export function arrange(items: Item[], today: Date): Arranged {
   const groups = [
     { label: allToday ? 'Also due today' : 'Coming up', items: comingUp },
     { label: 'Restocks', items: rest.filter((i) => i.kind === 'stock') },
-    { label: 'Late deliveries', items: rest.filter((i) => delivery(i) && (isLate(i) || i.tag === 'DRAFT')) },
+    // A draft has not gone to the vendor, so nothing about it can be late
+    // (Brandon, 9 Dec 2026: PO 2427 sat under "Late deliveries" as a draft).
+    { label: 'Late deliveries', items: rest.filter((i) => delivery(i) && isLate(i) && i.tag !== 'DRAFT') },
+    { label: 'Draft POs not sent yet', items: rest.filter((i) => i.tag === 'DRAFT') },
     { label: 'Past due, newest first', items: rest.filter((i) => !delivery(i) && i.kind !== 'stock' && isLate(i)) },
   ]
   return { top, later: groups.filter((g) => g.items.length) }
@@ -329,6 +334,8 @@ export async function buildDailyCheeseItems(): Promise<Item[]> {
 
     const products = [...new Set(po.lines.map((l) => l.productVariant?.product.name).filter(Boolean))] as string[]
     const what = products.length ? products.join(', ') : 'this order'
+    // Boy Belt, Boy Belt - Black and Boy Belt - White read as one product.
+    const short = listAnd(upTo(products, 2))
     const on = po.expectedAt ?? po.orderedAt ?? today
     const late = isPast && isReallyOverdue(on, today)
     const sentence = staleDraft
@@ -343,7 +350,8 @@ export async function buildDailyCheeseItems(): Promise<Item[]> {
       title: staleDraft ? `Send or drop draft PO ${po.poNumber} to ${po.vendor.name}${named}`
         : late ? `Chase PO ${po.poNumber} from ${po.vendor.name}${named}`
           : `Check PO ${po.poNumber} from ${po.vendor.name} is on track${named}`,
-      brief: `PO ${po.poNumber} ${po.vendor.name}${products.length ? `, ${what}` : ''}${staleDraft ? `, still a draft since ${dayMonth(po.createdAt)}` : ''}`,
+      brief: `PO ${po.poNumber} ${po.vendor.name}${products.length ? `, ${short}` : ''}`,
+      ...(staleDraft ? { since: po.createdAt } : {}),
       href: `${APP}/po/${encodeURIComponent(po.poNumber)}`,
       from: { day: isoDay(on), source: 'po', text: `PO ${po.poNumber} ${po.vendor.name} ${what}`, poNumber: po.poNumber },
     })
@@ -490,8 +498,31 @@ export async function tidyUp(): Promise<Array<{ text: string; href: string }>> {
   return out
 }
 
+export type Stale = { text: string; age: string; href: string }
+
+/**
+ * Brandon, 9 Dec 2026, of 32 old to-dos run together as one paragraph of
+ * links: "this is garbage and useless". The email names only the old ones
+ * that cost something if they are forgotten: money we owe or are owed,
+ * then a product about to run out. Everything else is a count and one link
+ * to Home, where each is kept or closed. Picked by fixed words, never by a
+ * model, oldest first within each kind. Pure.
+ */
+export const STALE_SHOWN = 3
+const MONEY = /\bpay\b|\bpaid\b|\bpayment\b|\binvoice\b|\$\d/i
+const STOCK = /running low|\breorder\b|\brestock\b|sold out|on hand is down|runs? out/i
+export function pickStale(stale: Stale[]): { shown: Array<Stale & { why: 'Money' | 'Stock' }>; moreMoney: number } {
+  const money = stale.filter((s) => MONEY.test(s.text))
+  const stock = stale.filter((s) => !MONEY.test(s.text) && STOCK.test(s.text))
+  const shown = [
+    ...money.map((s) => ({ ...s, why: 'Money' as const })),
+    ...stock.map((s) => ({ ...s, why: 'Stock' as const })),
+  ].slice(0, STALE_SHOWN)
+  return { shown, moreMoney: money.length - shown.filter((s) => s.why === 'Money').length }
+}
+
 /** The to-dos waiting on "still needed?", oldest first. */
-async function stillNeeded(today: Date): Promise<Array<{ text: string; age: string; href: string }>> {
+async function stillNeeded(today: Date): Promise<Stale[]> {
   const rows = await db.actionItem.findMany({
     where: { resolved: false, closeSuggestion: { endsWith: STILL_NEEDED } },
     orderBy: { createdAt: 'asc' }, select: { id: true, title: true, createdAt: true },
@@ -538,12 +569,6 @@ export function sentenceHtml(i: Item): string {
     : escapeHtml(i.sentence)
 }
 
-/** A short phrase in "Later", linked. Pure. */
-const briefHtml = (i: Item) => {
-  const t = escapeHtml(midLine(i.brief ?? i.title ?? i.sentence))
-  return i.href ? `<a href="${attr(i.href)}" style="color:#3A342A;text-decoration:underline;text-decoration-color:#D9CFC0;">${t}</a>` : t
-}
-
 // ── The email ────────────────────────────────────────────────
 
 export type Edition = {
@@ -551,7 +576,7 @@ export type Edition = {
   quote: { text: string; who: string }
   arranged: Arranged
   customers: string[]
-  stale: Array<{ text: string; age: string; href: string }>
+  stale: Stale[]
   tidy: Array<{ text: string; href: string }>
   news: Array<{ text: string; href?: string }>
   today: Date
@@ -565,6 +590,15 @@ export function render(e: Edition): { subject: string; text: string; html: strin
   const subject = `The Daily Cheese — ${e.dateLabel}`
   const when = (i: Item) => whenLabel(i, e.today)
   const label = (i: Item) => i.title ?? i.sentence
+  const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
+  const brief = (i: Item) => cap(midLine(i.brief ?? i.title ?? i.sentence))
+  const picked = pickStale(e.stale)
+  const n = e.stale.length
+  const staleHead = `${n} old to-do${n === 1 ? '' : 's'} to keep or close`
+  const others = n - picked.shown.length
+  const staleRest = picked.shown.length
+    ? `${others ? `${others} more${picked.moreMoney ? `, ${picked.moreMoney} of them about money` : ''}. ` : ''}Keep or close each on Home:`
+    : `Open 3 weeks or more. Keep or close each on Home:`
 
   const text = [
     `The Daily Cheese — ${e.dateLabel}`,
@@ -574,10 +608,10 @@ export function render(e: Edition): { subject: string; text: string; html: strin
     ...(top.length ? ['Do these first:', ...top.map((i, n) =>
       `${n + 1}. ${label(i)} — ${when(i)}${i.who ? ` (${i.who})` : ''}${i.note ? `\n   ${i.note}` : ''}${i.href ? `\n   ${i.href}` : ''}`), ''] : []),
     ...(e.customers.length ? ['Customers:', ...e.customers.map((c) => `- ${c}`), ''] : []),
-    ...(later.length ? [`Later: ${laterCount} more`, ...later.map((g) => `- ${g.label} (${g.items.length}): ${g.items.map((i) => midLine(i.brief ?? i.title ?? i.sentence)).join('; ')}.`), ''] : []),
-    ...(e.stale.length ? [`Still needed? ${e.stale.length} old to-do${e.stale.length === 1 ? '' : 's'}, off this email until kept (keep or close each on Home):`,
-      `- ${e.stale.map((s) => `${s.text} (${s.age})`).join('; ')}.`, ''] : []),
-    ...(e.tidy.length ? [`Tidy-up when you have a minute: ${e.tidy.map((t) => t.text).join(', ')}.`, ''] : []),
+    ...(later.length ? [`Later: ${laterCount} more`, ...later.flatMap((g) => [`${g.label} (${g.items.length}):`,
+      ...g.items.map((i) => `- ${brief(i)} — ${when(i)}`), '']), ''] : []),
+    ...(e.stale.length ? [staleHead, ...picked.shown.map((s) => `- ${s.why}: ${cap(s.text)} (${s.age} old)`), `${staleRest} ${APP}/#still-needed`, ''] : []),
+    ...(e.tidy.length ? ['Tidy-up when you have a minute:', ...e.tidy.map((t) => `- ${t.text}`), ''] : []),
     // Each update in full: lib/whats-new.ts announces a line once by finding it in an earlier edition's text.
     ...(e.news.length ? ['New in the app:', ...e.news.map((n) => `- ${n.text}${n.href ? `\n  ${n.href}` : ''}`), ''] : []),
     '— Studio Mouse',
@@ -585,7 +619,7 @@ export function render(e: Edition): { subject: string; text: string; html: strin
 
   const pill = (i: Item) => {
     const w = when(i)
-    const soft = w.startsWith('By ') || w === 'This week' || w === 'Draft'
+    const soft = w.startsWith('By ') || w === 'This week' || w.startsWith('Draft')
     return `<span style="display:inline-block;font-size:11.5px;font-weight:700;white-space:nowrap;border-radius:6px;padding:3px 7px;${soft ? 'color:#AE3527;background:#fff;border:1px solid #E3B0A6;' : 'color:#fff;background:#AE3527;'}">${escapeHtml(w)}</span>`
   }
   // Tables, not flexbox: Gmail and Outlook drop display:flex and gap
@@ -614,6 +648,18 @@ export function render(e: Edition): { subject: string; text: string; html: strin
       ${body}
     </details>`
   const grp = (inner: string) => `<p style="font-size:13px;line-height:1.5;color:#3A342A;margin:0 0 10px;">${inner}</p>`
+  const sub = (t: string) => `<div style="font-size:12px;font-weight:700;color:#726B5E;margin:10px 0 2px;">${escapeHtml(t)}</div>`
+  // One thing per row, what to open on the left, how late or how old on the
+  // right (Brandon, 9 Dec 2026: the run-together links could not be read).
+  const rows = (rs: Array<{ text: string; href?: string; meta?: string; red?: boolean; tag?: string }>) => `
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">${rs.map((r) => `
+      <tr>
+        <td valign="top" style="padding:7px 8px 7px 0;border-bottom:1px solid #F1EDE3;font-size:13.5px;line-height:1.4;color:#3A342A;">${r.tag ? `<b style="color:#AE3527;">${escapeHtml(r.tag)}.</b> ` : ''}${r.href
+          ? `<a href="${attr(r.href)}" style="color:#3A342A;text-decoration:underline;text-decoration-color:#D9CFC0;">${escapeHtml(r.text)}</a>`
+          : escapeHtml(r.text)}</td>
+        ${r.meta ? `<td valign="top" align="right" style="padding:7px 0;border-bottom:1px solid #F1EDE3;white-space:nowrap;font-size:12px;font-weight:${r.red ? '700' : '400'};color:${r.red ? '#AE3527' : '#8F887A'};">${escapeHtml(r.meta)}</td>` : ''}
+      </tr>`).join('')}
+    </table>`
 
   const html = `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
@@ -632,11 +678,18 @@ export function render(e: Edition): { subject: string; text: string; html: strin
     ${top.length ? `${section('Do these first', true)}${topHtml}` : ''}
     ${e.customers.length ? `${section('Customers')}${e.customers.map((c) => `
       <div style="background:#F4F1EA;border:1px solid #E2DCCC;border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.45;color:#3A342A;margin-top:6px;">${escapeHtml(c)}</div>`).join('')}` : ''}
-    ${later.length ? fold(`Later: ${laterCount} more`, later.map((g) => grp(`<b style="color:#1C1B19;">${escapeHtml(g.label)} (${g.items.length}):</b> ${g.items.map(briefHtml).join('; ')}.`)).join(''), true) : ''}
-    ${e.stale.length ? fold(`Still needed? ${e.stale.length} old to-do${e.stale.length === 1 ? '' : 's'}`,
-      grp(`Open 3 weeks or more, so ${e.stale.length === 1 ? 'it is' : 'they are'} off this email. Mouse asks about each on <a href="${APP}/" style="color:#3A342A;">Home</a>: keep it and it comes back, close it and it is gone.`) +
-      grp(e.stale.map((s) => `<a href="${attr(s.href)}" style="color:#3A342A;text-decoration:underline;text-decoration-color:#D9CFC0;">${escapeHtml(s.text)}</a> <span style="color:#8F887A;white-space:nowrap;">(${escapeHtml(s.age)})</span>`).join('; ') + '.'), false) : ''}
-    ${e.tidy.length ? `<p style="font-size:13px;color:#5d554a;line-height:1.5;margin:14px 0 0;"><b>Tidy-up when you have a minute:</b> ${e.tidy.map((t) => `<a href="${attr(t.href)}" style="color:#5d554a;">${escapeHtml(t.text)}</a>`).join(', ')}.</p>` : ''}
+    ${later.length ? fold(`Later: ${laterCount} more`, later.map((g) =>
+      sub(`${g.label} (${g.items.length})`) + rows(g.items.map((i) => ({ text: brief(i), href: i.href, meta: when(i), red: /late$/.test(when(i)) })))).join(''), true) : ''}
+    ${e.stale.length ? `<div style="border-top:1px solid #EDE8DB;margin-top:16px;padding-top:12px;">
+      <div style="font-size:14px;font-weight:700;color:#3A342A;margin:0 0 4px;">${escapeHtml(staleHead)}</div>
+      ${picked.shown.length ? rows(picked.shown.map((s) => ({ text: cap(s.text), href: s.href, meta: `${s.age} old`, tag: s.why }))) : ''}
+      <p style="font-size:13px;line-height:1.5;color:#5d554a;margin:8px 0 0;">${escapeHtml(staleRest.replace(/:$/, '.'))}</p>
+      <a href="${APP}/#still-needed" style="display:inline-block;margin-top:8px;padding:8px 14px;border-radius:8px;background:#3A342A;color:#fff;font-size:13px;font-weight:700;text-decoration:none;">Go through ${n === 1 ? 'it' : `all ${n}`} on Home</a>
+    </div>` : ''}
+    ${e.tidy.length ? `<div style="border-top:1px solid #EDE8DB;margin-top:16px;padding-top:12px;">
+      <div style="font-size:14px;font-weight:700;color:#3A342A;margin:0 0 4px;">Tidy-up when you have a minute</div>
+      ${rows(e.tidy.map((t) => ({ text: cap(t.text), href: t.href })))}
+    </div>` : ''}
     ${e.news.length === 1
       ? `<p style="font-size:13px;color:#5d554a;line-height:1.5;margin:8px 0 0;"><b>New in the app:</b> ${e.news[0].href ? `<a href="${attr(e.news[0].href)}" style="color:#5d554a;">${escapeHtml(e.news[0].text)}</a>` : escapeHtml(e.news[0].text)}</p>`
       : e.news.length ? fold(`New in the app (${e.news.length})`, e.news.map((n) => grp(n.href ? `<a href="${attr(n.href)}" style="color:#3A342A;">${escapeHtml(n.text)}</a>` : escapeHtml(n.text))).join(''), false) : ''}
