@@ -1068,6 +1068,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/dye-lots.ts`, `lib/mouse/tools.ts` (`dye_lot_plan`, `create_purchase_order`), `lib/mouse/tool-kinds.ts`, `lib/mouse/route.ts`, `lib/mouse/prompt.ts`, `tests/dye-lots.test.ts`, `tests/tool-kinds.test.ts`.
 - **Needs:** sales history (Shopify) for the "steady seller" judgement; works without it, treating every colour as not steady.
 
+### Notes search matches every word, and the name of what a note is about
+- **Problem:** the connector's `search_notes` matched the whole query as one phrase. "Cinturificio minimum" and "belt minimum" returned nothing, though a note on that vendor said "about 10 pieces minimum" in a sentence about belt samples, so a fact the assistant already held was reported as never recorded.
+- **Change:** the query is split into words (up to 8, punctuation trimmed); every word must appear, in any order, either in the note or in the name of the vendor (name or legal name), product or component the note is attached to.
+- **Files:** `lib/mcp/tools.ts` (`noteWords`, `search_notes`), `tests/mcp-connector.test.ts`.
+- **Needs:** nothing.
+
 ---
 
 ## Setup notes for a new install

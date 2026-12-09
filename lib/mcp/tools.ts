@@ -430,6 +430,38 @@ export const listOpenQuestions = tool({
   },
 })
 
+/**
+ * Each word of a notes search must appear, in the note or in the name of what
+ * the note is about, in any order. Until 9 Dec 2026 the whole query had to
+ * appear as one phrase: "Cinturificio minimum" and "belt minimum" found
+ * nothing, though the note on the Cinturificiog vendor said "about 10 pieces
+ * minimum" in a sentence about Boy Belt samples, and a minimum the team had
+ * already been given was reported as never recorded.
+ */
+export async function noteWords(tx: Tx, query: string | undefined): Promise<Prisma.NoteWhereInput> {
+  const words = [...new Set((query ?? '').toLowerCase().split(/\s+/).map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter(Boolean))].slice(0, 8)
+  if (!words.length) return {}
+  const has = (w: string) => ({ contains: w, mode: 'insensitive' as const })
+  const named = await Promise.all(words.map(async (w) => {
+    const [vendors, products, components] = await Promise.all([
+      tx.vendor.findMany({ where: { OR: [{ name: has(w) }, { legalName: has(w) }] }, select: { id: true } }),
+      tx.product.findMany({ where: { name: has(w) }, select: { id: true } }),
+      tx.component.findMany({ where: { name: has(w) }, select: { id: true } }),
+    ])
+    return { VENDOR: vendors.map((r) => r.id), PRODUCT: products.map((r) => r.id), COMPONENT: components.map((r) => r.id) }
+  }))
+  return {
+    AND: words.map((w, k) => ({
+      OR: [
+        { content: has(w) },
+        ...(['VENDOR', 'PRODUCT', 'COMPONENT'] as const)
+          .filter((t) => named[k][t].length)
+          .map((t) => ({ entityType: t, entityId: { in: named[k][t] } })),
+      ],
+    })),
+  }
+}
+
 export const searchNotes = tool({
   name: 'search_notes',
   title: 'Search notes',
@@ -438,14 +470,14 @@ export const searchNotes = tool({
     'attached to, and whether it is current or superseded by a later note (a superseded note is history, not a fact to act on). Mouse has no ' +
     'separate "unconfirmed" state for notes: unconfirmed proposals are open questions (list_open_questions). Leave query empty for the latest.',
   input: {
-    query: z.string().max(120).optional().describe('Words to find, any case'),
+    query: z.string().max(120).optional().describe('Words to find, any case and any order; a word may also match the name of the vendor, product or component a note is about'),
     includeSuperseded: z.boolean().optional().describe('Also search notes a later note replaced (default false)'),
     page: z.number().int().min(1).max(1000).optional(),
   },
   run: async (tx, i) => {
     const p = page(i.page), size = 25
     const where: Prisma.NoteWhereInput = {
-      ...(i.query?.trim() ? { content: { contains: i.query.trim(), mode: 'insensitive' } } : {}),
+      ...(await noteWords(tx, i.query)),
       ...(i.includeSuperseded ? {} : { supersededAt: null }),
     }
     const [total, rows] = await Promise.all([
