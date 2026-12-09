@@ -9,6 +9,7 @@
  * order goes with the PO email. Writes one StoredFile and one link, nothing
  * else, and sends nothing.
  */
+import 'dotenv/config'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { db } from '@/lib/db'
