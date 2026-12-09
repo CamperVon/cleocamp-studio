@@ -135,7 +135,7 @@ export function dyeRunPlan(colours: DyeColour[], minimum = RUN_MINIMUM): RunPlan
   const suggested = lots.reduce((n, l) => n + (l.suggestion?.tees ?? l.tees), 0)
   let minimumNote: string | null = null
   if (totalTees < minimum) minimumNote = `The run is ${totalTees}, under Antonio's ${minimum} minimum for his $10 rate. Move tees into the steadiest colours' tiers rather than cutting.`
-  else if (suggested < minimum) minimumNote = `Taking every suggestion would bring the run to ${suggested}, under Antonio's ${minimum} minimum. Move the ${minimum - suggested} into the steadiest colours (fill their tiers, or Black and White, which dye by the lb) rather than cutting the run.`
+  else if (suggested < minimum) minimumNote = `Taking every suggestion would bring the run to ${suggested}, under Antonio's ${minimum} minimum. Move the ${minimum - suggested} into the steadiest colours (fill their tiers, or any colour already over 100 lb, which dyes by the lb with no line) rather than cutting the run.`
   const lines = lots.map((l) =>
     `${l.colour}: ${l.tees} tees ≈ ${l.lb} lb, ${l.tier}, ${usd(l.perTeeCents)}/tee to dye` +
     (l.weeksAtLanding !== null ? `, ~${l.weeksAtLanding} wks of stock at landing` : '') +

@@ -69,3 +69,13 @@ test('only products with dye-house colour names are treated as garment-dyed', ()
   assert.equal(isGarmentDyed([{ dyeHouseName: null }, { dyeHouseName: 'Pastel Yellow' }]), true)
   assert.equal(isGarmentDyed([{ dyeHouseName: null }, { dyeHouseName: ' ' }]), false)
 })
+
+test('per-lb pricing comes from the lot weight, never the colour name', () => {
+  const white = lotAdvice({ colour: 'White', tees: 33, perWeek: null })
+  assert.equal(white.lb, 8.9)
+  assert.equal(white.tier, '1-10 lb $75')
+  assert.equal(white.costCents, 7500)
+  const bigPink = lotAdvice({ colour: 'Hot Pink', tees: 400 })
+  assert.equal(bigPink.tier, '100 lb+ at $4.50/lb')
+  assert.doesNotMatch(dyeRunPlan([{ colour: 'Black', tees: 924, perWeek: 10, atLanding: 50 }, { colour: 'Hot Pink', tees: 40, perWeek: 1, atLanding: 200 }, { colour: 'Sunshine', tees: 36, perWeek: 1, atLanding: 100 }]).text, /Black and White/)
+})
