@@ -56,7 +56,7 @@ test('Mouse has the tool, it counts as a change, and it is allowed from a verifi
   assert.ok(!NOT_FROM_EMAIL.has('attach_file_to_po'))
   // keep_file can link a photo sent in chat straight to an order.
   assert.match(JSON.stringify(TOOLS.keep_file.def.input_schema), /purchase_order/)
-  assert.match(TOOLS.send_purchase_order.def.description, /Reference/)
+  assert.match(TOOLS.send_purchase_order.def.description ?? '', /Reference/)
 })
 
 test('a photo kept on the order prints on the PO PDF under Reference', async () => {

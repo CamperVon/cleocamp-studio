@@ -153,7 +153,10 @@ export async function openRecord(ref: string, opts: { catalogue?: boolean } = {}
   if (r.status === 'ambiguous') return { found: false, ambiguous: true, candidates: r.candidates.map((c) => ({ kind: c.kind, id: c.id, name: c.name })), reason: 'More than one record has that name. Ask again with the id of the one you mean.' }
   const rec = r.record
   const keys = await noteKeysFor(rec)
-  const fileKind = rec.kind === 'product' || rec.kind === 'component' || rec.kind === 'vendor' ? rec.kind : null
+  // A purchase order's files go out with it (lib/po-files.ts). Until 9 Dec
+  // 2026 a PO's record showed none, so Mouse told Brandon PO 2431 had no
+  // photo on it when one had just been put there.
+  const fileKind = rec.kind === 'product' || rec.kind === 'component' || rec.kind === 'vendor' ? rec.kind : rec.kind === 'purchase order' ? 'purchase_order' : null
   // Phase 2B: only a chat turn reading the products-and-components index asks
   // for this (ToolContext.catalogIndex), so a product or component comes with
   // its full catalogue entry, everything that index leaves out. Every other
@@ -170,7 +173,9 @@ export async function openRecord(ref: string, opts: { catalogue?: boolean } = {}
     record: { kind: rec.kind, id: rec.id, name: rec.name },
     detail,
     ...(catalogue ? { catalogue, catalogueNote: 'Its full catalogue entry, exactly as the full catalogue prints it: recipe, notes field, lead time, cost and the rest.' } : {}),
-    ...(files.length ? { files: files.map((f) => (f.file.url ? f.file : { id: f.file.id, title: f.file.title })), filesNote: 'Kept files linked to this record. One with a url is a link (a Google Drive folder, say): give the person the link itself. read_file gives you any other.' } : {}),
+    ...(files.length ? { files: files.map((f) => (f.file.url ? f.file : { id: f.file.id, title: f.file.title })), filesNote: rec.kind === 'purchase order'
+      ? 'Files on this order. send_purchase_order sends every one with the PO email, and photos print on the PDF under Reference. attach_file_to_po adds or removes one.'
+      : 'Kept files linked to this record. One with a url is a link (a Google Drive folder, say): give the person the link itself. read_file gives you any other.' } : {}),
     notes: notes.map((n) => noteLine(n, latest)),
     notesNote: notes.length ? 'Every current note on this record, in full. Each starts with the id add_note\'s supersedes and retire_note take.' : 'No current notes on this record.',
   }
