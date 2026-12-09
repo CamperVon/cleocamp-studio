@@ -365,6 +365,10 @@ export const WHATS_NEW: Update[] = [
     on: '2026-12-09', path: '/purchase-orders',
     text: "When Mouse plans or drafts a tee run, she now checks every colour against LA Dye Masters' weight price lines. She shows the dye cost per tee, warns when a colour sits right on a line, suggests filling a tier only for colours that sell steadily or pulling slow ones down, and keeps the run at Antonio's 1,000.",
   },
+  {
+    on: '2026-12-09',
+    text: 'When you ask Claude to look up Mouse\'s notes, it now finds a note by any of the words you use, in any order, and by the vendor or product it is filed under. "Cinturificio minimum" used to find nothing.',
+  },
 ]
 
 /** The updates no earlier edition carried, oldest first. `earlier` is the text of past editions. Pure. */

@@ -71,6 +71,7 @@ before(async () => {
   await db.note.createMany({ data: [
     { entityType: 'PRODUCT', entityId: 'pr_tee', content: 'Cleo Tee lining is black cotton.' },
     { entityType: 'PRODUCT', entityId: 'pr_tee', content: 'Cleo Tee lining is white.', supersededAt: new Date('2026-10-02T00:00:00Z') },
+    { entityType: 'VENDOR', entityId: 'v_emp', content: 'Their samples need about 10 pieces minimum, for the washing.' },
     { content: 'Customer jane.doe@gmail.com called 310-555-0123, card 4111 1111 1111 1111, key sk-ant-api03-abcdefghijklmnop.' },
   ] })
   // Leather held at a maker, and a little at the studio, from the ledger.
@@ -187,6 +188,17 @@ test('search_notes: current by default, superseded on request, with what it is a
   const all = await call('search_notes', { query: 'lining', includeSuperseded: true })
   assert.equal(all.data.total, 2)
   assert.match(all.data.items.find((n: { text: string }) => n.text.includes('white')).status, /^superseded/)
+})
+
+test('search_notes: every word, in any order, in the note or the name of what it is about', async () => {
+  // 9 Dec 2026: "Cinturificio minimum" found nothing because the note said
+  // "minimum" and only its vendor was named Cinturificiog.
+  const texts = async (query: string) => (await call('search_notes', { query })).data.items.map((n: { text: string }) => n.text)
+  assert.deepEqual(await texts('Empire minimum'), ['Their samples need about 10 pieces minimum, for the washing.'])
+  assert.deepEqual(await texts('minimum   samples'), ['Their samples need about 10 pieces minimum, for the washing.'])
+  assert.deepEqual(await texts('"empire" minimum,'), ['Their samples need about 10 pieces minimum, for the washing.'])
+  assert.deepEqual(await texts('Cleo Tee lining'), ['Cleo Tee lining is black cotton.'])
+  assert.deepEqual(await texts('Empire lining'), [])
 })
 
 test('get_latest_snapshot: the newest daily brief', async () => {
