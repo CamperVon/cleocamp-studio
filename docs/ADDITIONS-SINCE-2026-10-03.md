@@ -1086,6 +1086,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/mouse/daily-cheese.ts` (`pickStale`, `arrange`, `whenLabel`, `render`), `app/ui/suggested-closes.tsx`, `app/(main)/page.tsx`, `tests/daily-cheese-layout.test.ts`.
 - **Needs:** email.
 
+### A purchase order that is emailed counts as sent, whoever it goes to
+- **Problem:** `send_purchase_order` with a `to` override (the PDF going to a go-between, such as a production manager who passes orders to the factory) left the order as DRAFT, because the supplier's own address was not on it. The order was really placed, but the forecast, home page and reorder figures never counted it as on order, and the team had to remember to mark it sent by hand.
+- **Change:** every PO email moves a DRAFT order to SENT and stamps the order date if none is set, with the same notes check, pattern gate, line snapshot and component kickoff as a send to the vendor. The only exception is a new `reviewOnly` flag, for a copy the person says in words is only to look over; it needs `to` and is refused without one. A re-send never winds back a part-received order's status. Pure decision in `poSendPlan`.
+- **Files:** `lib/po-send.ts`, `lib/mouse/tools.ts` (`send_purchase_order`), `tests/po-send.test.ts`.
+- **Needs:** email.
+
 ---
 
 ## Setup notes for a new install

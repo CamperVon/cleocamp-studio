@@ -376,6 +376,10 @@ export const WHATS_NEW: Update[] = [
     on: '2026-12-09', path: '/purchase-orders',
     text: 'Purchase orders now keep each colour together, smallest size first, on the PDF, the vendor\'s copy and in the app. Before, a colour\'s sizes could be split up by other colours.',
   },
+  {
+    on: '2026-12-09', path: '/purchase-orders',
+    text: "A purchase order Mouse emails is now marked sent with that day's date, whoever it goes to, Jane for Antonio's included. Only a copy you say is just for looking over stays a draft.",
+  },
 ]
 
 /** The updates no earlier edition carried, oldest first. `earlier` is the text of past editions. Pure. */
