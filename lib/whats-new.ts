@@ -379,6 +379,10 @@ export const WHATS_NEW: Update[] = [
     on: '2026-12-09', path: '/purchase-orders',
     text: 'A photo can now go on a purchase order: it prints on the PO under Reference and is attached to the PO email, so a vendor gets the picture with the order. Use "+ Add a file" at the bottom of the PO, or send Mouse the photo and say which PO.',
   },
+  {
+    on: '2026-12-09', path: '/purchase-orders',
+    text: "A purchase order Mouse emails is now marked sent with that day's date, whoever it goes to, Jane for Antonio's included. Only a copy you say is just for looking over stays a draft.",
+  },
 ]
 
 /** The updates no earlier edition carried, oldest first. `earlier` is the text of past editions. Pure. */

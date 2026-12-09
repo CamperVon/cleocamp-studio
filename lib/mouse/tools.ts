@@ -3626,10 +3626,13 @@ export const TOOLS: Record<string, Tool> = {
         'anyone in that vendor\'s ccEmails (a production manager, say) — set once with ' +
         'update_vendor, applies to every order after — plus anyone named for this send ' +
         'specifically. Only when a person in the chat has said to send it. Moves the order ' +
-        'to SENT. ' +
-        'USE `to` TO SEND IT TO SOMEONE OTHER THAN THE VENDOR — a project manager who will ' +
-        'pass it on, or back to whoever asked so they can look it over. That is a normal ' +
-        'request and this tool does it; never tell someone the PDF can only go to the vendor. ' +
+        'to SENT with today as the order date, WHEREVER IT GOES (Brandon, 9 Dec 2026: "if it ' +
+        'is emailed it has been sent"). ' +
+        'USE `to` TO SEND IT TO SOMEONE OTHER THAN THE VENDOR — a production manager who will ' +
+        'pass it on (Jane, for Antonio\'s), say. That is a normal request and this tool does ' +
+        'it; never tell someone the PDF can only go to the vendor. It is still the order: ' +
+        'marked SENT. Only when the person says in words that this copy is just for them to ' +
+        'look over, not the order going out, add reviewOnly; then it stays a draft. ' +
         'Brandon is cc\'d on that redirected copy too, same as a real send, unless he is the ' +
         'one it\'s going to — this used to be a real send-only default and an internal review ' +
         'copy went to Cleo with nobody else on it, which he then had to ask for by hand. ' +
@@ -3644,10 +3647,17 @@ export const TOOLS: Record<string, Tool> = {
           poNumber: str('The PO number, e.g. 2359'),
           to: str(
             'Send the PDF to these addresses INSTEAD of the vendor, comma-separated. Use it ' +
-            'whenever someone asks for the order to go to a particular person rather than out ' +
-            'to the supplier. The order is NOT marked SENT and the vendor is not written to, ' +
-            'because they have not received it. Leave empty for a real send to the vendor.',
+            'whenever someone asks for the order to go to a particular person rather than ' +
+            'straight to the supplier. The order is still marked SENT: emailed is sent. ' +
+            'Leave empty to send to the vendor\'s own address.',
           ),
+          reviewOnly: {
+            type: 'boolean' as const,
+            description:
+              'Only when the person said in words that this copy is for looking over and is ' +
+              'NOT the order going out ("send me the draft to check"). Needs `to`. The order ' +
+              'then stays a draft. Never for a production manager or anyone passing it on.',
+          },
           cc: str('Extra people to copy on just this send, comma-separated, if asked for. On top of the vendor\'s standing ccEmails, not instead of.'),
           message: str('Optional extra line for the vendor. A sensible default covers most orders.'),
         },
@@ -3665,19 +3675,26 @@ export const TOOLS: Record<string, Tool> = {
       // the order. Cleo asked for PO 2360 to go to Nicki, the project manager,
       // and Mouse answered that the PDF could only go to the vendor — so the
       // thing she asked for did not happen. It can: the recipient is an
-      // override, and an internal send deliberately leaves the order alone
-      // rather than marking it SENT when the supplier has never seen it.
+      // override. Since 9 Dec 2026 that copy is the order too, and marked SENT;
+      // only one the person calls a review copy is left alone.
       const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
       const toOverride = String(i.to ?? '').split(',').map((x) => x.trim()).filter(Boolean)
       const badTo = toOverride.filter((a) => !EMAIL_RE.test(a))
       if (badTo.length) {
         return { sent: false, reason: `"${badTo.join(', ')}" doesn't look like a valid email address — check it rather than sending as-is.` }
       }
-      const internal = toOverride.length > 0
+      // Emailed is sent (Brandon, 9 Dec 2026), whoever it goes to; only a copy
+      // the person called a review copy stays a draft. lib/po-send.ts.
+      const { poSendPlan } = await import('@/lib/po-send')
+      const plan = poSendPlan(toOverride, i.reviewOnly)
+      if (!plan.ok) return { sent: false, reason: plan.reason }
+      const internal = plan.redirected
+      const reviewOnly = !plan.countsAsSent
 
       // Last look before the vendor's copy goes: notes written before the
-      // check existed, or by hand, still must not carry internal words.
-      if (!internal) {
+      // check existed, or by hand, still must not carry internal words. A copy
+      // to a go-between reaches the vendor all the same.
+      if (!reviewOnly) {
         const { vendorNoteProblem } = await import('@/lib/po-notes')
         const bad = vendorNoteProblem(po.notes, po.vendor.name) ?? vendorNoteProblem(po.notesAlt, po.vendor.name)
         if (bad) return { sent: false, reason: `${bad} Show the person the notes and ask whether to clear them (update_purchase_order, notes: "") before sending.` }
@@ -3694,16 +3711,16 @@ export const TOOLS: Record<string, Tool> = {
       // The vendor's copy says what the document says now, and the app keeps
       // saying it after any later SKU or name change (lib/po-snapshot.ts).
       // Frozen before the PDF is drawn, so the two match; undone if the order
-      // does not actually go. An internal copy freezes nothing.
+      // does not actually go. A review copy freezes nothing.
       // A cut-and-sew line whose style has two patterns in use goes out only
-      // once one is picked (lib/patterns.ts). An internal copy is not a send.
-      if (!internal) {
+      // once one is picked (lib/patterns.ts). A review copy is not a send.
+      if (!reviewOnly) {
         const { patternGate } = await import('@/lib/po-patterns')
         const stop = await patternGate(po.id)
         if (stop) return { sent: false, reason: stop }
       }
       const { freezePoLines, unfreezePoLines } = await import('@/lib/po-snapshot')
-      const frozen = internal ? [] : await freezePoLines(po.id)
+      const frozen = reviewOnly ? [] : await freezePoLines(po.id)
 
       const { renderPurchaseOrderPdf } = await import('@/lib/po-pdf')
       const pdf = await renderPurchaseOrderPdf(po.poNumber)
@@ -3745,7 +3762,7 @@ export const TOOLS: Record<string, Tool> = {
       // The one line worth keeping either way is that the vendor has not had it,
       // because that is the thing a reader would otherwise assume wrongly.
       const notYetSent =
-        internal && po.status !== 'SENT' ? `${po.vendor.name} has not received it yet.` : ''
+        reviewOnly && po.status === 'DRAFT' ? `This is a copy to look over; ${po.vendor.name} has not received it yet.` : ''
       const written = String(i.message ?? '').trim()
       const opening = written
         ? [written, notYetSent].filter(Boolean).join('\n\n')
@@ -3809,31 +3826,33 @@ export const TOOLS: Record<string, Tool> = {
         }
       }
 
-      // An internal send must NOT move the order to SENT. The status means the
-      // supplier has it; setting it because the PDF reached a colleague would
-      // have the app believe an order was placed that was never placed.
+      // Every send but a review copy moves the order to SENT (emailed is sent,
+      // Brandon 9 Dec 2026). Until then a copy to a go-between left it DRAFT,
+      // and PO 2430, emailed to Jane for Antonio's, never showed as on order.
       const log = db.sentEmail.create({
         data: {
           toAddress: to.join(', '), ccAddress: cc.join(', '),
           subject, body,
           resendId: (res as { id?: string }).id ?? null,
-          sentBy: internal ? 'chat (send_purchase_order, internal copy)' : 'chat (send_purchase_order)',
+          sentBy: reviewOnly ? 'chat (send_purchase_order, review copy)' : internal ? 'chat (send_purchase_order, via ' + to.join(', ') + ')' : 'chat (send_purchase_order)',
         },
       })
-      if (internal) {
+      if (reviewOnly) {
         await log
         return {
           sent: true, to, cc, markedSent: false,
           tellTheUser:
-            `Sent PO ${po.poNumber} as a PDF to ${to.join(', ')}${cc.length ? `, cc ${cc.join(', ')}` : ''}. ` +
-            `${po.vendor.name} has NOT been emailed and the order is still ${po.status.toLowerCase()}.${withFiles}`,
+            `Sent PO ${po.poNumber} as a PDF to ${to.join(', ')}${cc.length ? `, cc ${cc.join(', ')}` : ''} to look over. ` +
+            `It is still ${po.status.toLowerCase()}.${withFiles}`,
         }
       }
 
+      // Only a draft moves to SENT: re-sending an order already part received
+      // must not wind its status back.
       await db.$transaction([
         db.purchaseOrder.update({
           where: { id: po.id },
-          data: { status: 'SENT', orderedAt: po.orderedAt ?? new Date() },
+          data: { ...(po.status === 'DRAFT' ? { status: 'SENT' as const } : {}), orderedAt: po.orderedAt ?? new Date() },
         }),
         log,
       ])
@@ -3871,7 +3890,9 @@ export const TOOLS: Record<string, Tool> = {
         sent: true, to, cc, markedSent: true,
         componentKickoff: kickoffs.length ? kickoffs : undefined,
         tellTheUser:
-          `Sent PO ${po.poNumber} to ${po.vendor.name} (${po.vendor.email}), cc Cleo and Brandon. Marked SENT.${withFiles}` +
+          (internal
+            ? `Sent PO ${po.poNumber} for ${po.vendor.name} to ${to.join(', ')}${cc.length ? `, cc ${cc.join(', ')}` : ''}. Marked SENT, ordered today.${withFiles}`
+            : `Sent PO ${po.poNumber} to ${po.vendor.name} (${po.vendor.email}), cc Cleo and Brandon. Marked SENT.${withFiles}`) +
           (newTodos.length
             ? ` Also filed ${newTodos.length} component ${newTodos.length === 1 ? 'todo' : 'todos'} this order needs to get going: ` +
               newTodos.map((l) => `${l.componentName}${l.orderBy ? ` by ${l.orderBy.toISOString().slice(0, 10)}` : ''}`).join(', ') + '.'
