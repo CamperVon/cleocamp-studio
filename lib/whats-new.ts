@@ -382,6 +382,9 @@ export const WHATS_NEW: Update[] = [
   {
     on: '2026-12-09', path: '/purchase-orders',
     text: "A purchase order Mouse emails is now marked sent with that day's date, whoever it goes to, Jane for Antonio's included. Only a copy you say is just for looking over stays a draft.",
+  },  {
+    on: '2026-12-09', path: '/components',
+    text: 'Mouse no longer asks "is this the same delivery?" when two deliveries of the same thing name different packing lists or invoices. Same paperwork, or none, still gets the question.',
   },
 ]
 

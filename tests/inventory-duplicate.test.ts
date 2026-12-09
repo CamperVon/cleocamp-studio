@@ -32,3 +32,20 @@ test('the Cleo Bag case: a second receipt of the item within a week, any amount,
   assert.equal(looksLikeSameDelivery({ productVariantId: 'var_black_cleo', type: 'RECEIVED', deltaQty: 3 }, phantom, new Date('2026-09-26T00:00:00Z')), false, 'over a week later')
   assert.equal(looksLikeSameDelivery({ productVariantId: 'var_black_cleo', type: 'USED', deltaQty: -3 }, phantom, on22), false, 'only receipts')
 })
+
+import { differentPaperwork, paperworkNumbers } from '../lib/inventory-duplicate'
+test('two receipts naming different supplier paperwork are two deliveries', () => {
+  const prior = { componentId: 'tulle', type: 'RECEIVED', deltaQty: 600, createdAt: new Date('2026-12-08T22:33:00Z'), note: 'Mond Lace packing list 46454, 8 Dec 2026, pickup. Italy tulle 600 yd.' }
+  const next = { componentId: 'tulle', type: 'RECEIVED', deltaQty: 538, note: 'Mond Lace Textile packing list 46456, 9 Dec 2026, picked up.' }
+  const at = new Date('2026-12-09T20:00:00Z')
+  assert.equal(looksLikeSameDelivery(next, prior, at), false)
+  assert.equal(looksLikeSameDelivery({ ...next, note: 'packing list 46454 again' }, prior, at), true, 'same paperwork still asks')
+  assert.equal(looksLikeSameDelivery({ ...next, note: 'picked up from Mond Lace' }, prior, at), true, 'no paperwork named still asks')
+  assert.equal(isRepeatOf({ ...next, deltaQty: 600 }, prior, at), false, 'same amount, different packing list')
+})
+
+test('PO numbers never tell deliveries apart; invoices and slips do', () => {
+  assert.deepEqual([...paperworkNumbers('Received on PO 2424, invoice UL48999 and slip 0079940')].sort(), ['0079940', 'UL48999'])
+  assert.equal(paperworkNumbers('purchase order 2391, PO #2405').size, 0)
+  assert.equal(differentPaperwork('PO 2424 first box', 'PO 2424 second box'), false)
+})

@@ -1098,6 +1098,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/po-send.ts`, `lib/mouse/tools.ts` (`send_purchase_order`), `tests/po-send.test.ts`.
 - **Needs:** email.
 
+### Separate deliveries told apart by their paperwork
+- **Problem:** to stop one pickup being logged twice, a second receipt of the same item within a week is held with a question. Two real deliveries a day apart, with different packing lists, were held too. In an email-driven run there is nobody to answer, so the second delivery sat unlogged until someone retried.
+- **Change:** `paperworkNumbers` reads supplier document numbers from a receipt's note (packing list, slip, invoice, receipt, order, tracking; never a PO number, since one PO can arrive in several deliveries). When both notes name paperwork and none of it matches, `isRepeatOf` and `looksLikeSameDelivery` treat them as separate deliveries. The same paperwork, or none, still triggers the question.
+- **Files:** `lib/inventory-duplicate.ts` (`paperworkNumbers`, `differentPaperwork`, `EventKey.note`), `tests/inventory-duplicate.test.ts`.
+- **Needs:** nothing.
+
 ---
 
 ## Setup notes for a new install
