@@ -1056,6 +1056,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/po-on-hand.ts` (`onHandGate`, `checkComponentLines`, `describedComponent`, `checkDescribedLines`, `stockCheckText`), `lib/mouse/tools.ts` (`create_purchase_order`, `update_purchase_order_lines`), `lib/mouse/prompt.ts`, `tests/po-on-hand.test.ts`.
 - **Needs:** nothing.
 
+### Reply to the assistant from the Claude Connector page, and only recent items shown
+- **Problem:** the page listing what a Claude chat told the assistant (and its replies) had no way to answer a reply, and it kept every exchange back for months.
+- **Change:** each assistant reply has a "Reply to Mouse" box that sends into the same conversation, quoting the start of the item being answered so the assistant knows which one, as the signed-in person. Only the last 14 days are listed; older messages are counted and kept (nothing is deleted), so the assistant still has the context. `PageChat` gained optional `thread` and `replyingTo` props for this.
+- **Files:** `lib/mcp/told-view.ts` (`recentTold`, `replyQuote`), `app/(main)/connector/page.tsx`, `app/ui/page-chat.tsx`, `app/api/chat/route.ts` (page name), `tests/told-view.test.ts`.
+- **Needs:** nothing.
+
 ---
 
 ## Setup notes for a new install

@@ -357,6 +357,10 @@ export const WHATS_NEW: Update[] = [
     on: '2026-12-09', path: '/purchase-orders',
     text: "Mouse can no longer order fabric or trim we already have. Before she drafts a PO, whatever is sitting at the studio or any vendor (leftover rolls at Antonio's, say) comes off the order, and she tells you how much she took off and where. If a count is more than a month old, she asks you to check it's still there before the PO goes out.",
   },
+  {
+    on: '2026-12-09', path: '/connector',
+    text: "On the Claude Connector page you can now answer Mouse right there: tap \"Reply to Mouse\" under anything she said, and she replies in the same conversation. The page only shows the last two weeks now, so old items are out of the way. Mouse still has them.",
+  },
 ]
 
 /** The updates no earlier edition carried, oldest first. `earlier` is the text of past editions. Pure. */

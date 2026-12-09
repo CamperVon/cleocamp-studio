@@ -2,6 +2,8 @@ import { db } from '@/lib/db'
 import { Card, Empty, Fold, Page } from '@/app/ui/primitives'
 import { FROM_CLAUDE_TITLE } from '@/lib/mcp/tell'
 import { museKey } from '@/lib/muse'
+import { PageChat } from '@/app/ui/page-chat'
+import { recentTold, replyQuote, SHOWN_DAYS } from '@/lib/mcp/told-view'
 import { disconnect, setMuse } from './actions'
 
 export const dynamic = 'force-dynamic'
@@ -26,13 +28,15 @@ export default async function Connector() {
     db.person.findMany({ select: { id: true, name: true } }),
     db.mcpClient.findUnique({ where: { id: 'muse' }, select: { createdAt: true } }),
     // What Claude chats told Mouse (tell_mouse), and what Mouse said back.
-    db.chatMessage.findMany({ where: { thread: { title: FROM_CLAUDE_TITLE } }, orderBy: { createdAt: 'desc' }, take: 40, select: { id: true, role: true, content: true, createdAt: true } }),
+    db.chatMessage.findMany({ where: { thread: { title: FROM_CLAUDE_TITLE } }, orderBy: { createdAt: 'desc' }, take: 200, select: { id: true, threadId: true, role: true, content: true, createdAt: true } }),
   ])
   // Shape only, never the value (CLAUDE.md §2).
   const museKeySet = museKey().length >= 32
   const who = new Map(people.map((p) => [p.id, p.name]))
   const apps = [...new Map(live.map((g) => [g.clientId, g])).values()].filter((g) => g.clientId !== 'muse')
   const failed = calls.filter((c) => !c.ok).length
+  // The last two weeks only; older exchanges stay in Mouse's conversation.
+  const recent = recentTold(told, now)
 
   return (
     <Page title="Claude Connector" lede="Claude can read Studio Mouse through its connector: products, stock, prices, POs, vendors, open questions, notes and the daily brief. When you ask it to, it can also tell Mouse something (Mouse acts on it straight away) or leave a request for Claude Code.">
@@ -58,19 +62,28 @@ export default async function Connector() {
         <Fold summary={
           <span className="flex items-center justify-between gap-3">
             <span className="font-serif text-[17px] italic text-accent">Claude told Mouse</span>
-            <span className="text-xs text-muted">{told.length ? `last on ${when(told[0].createdAt)}` : 'nothing yet'}</span>
+            <span className="text-xs text-muted">{recent.shown.length ? `${recent.shown.length} in the last ${SHOWN_DAYS} days · last ${when(told[0].createdAt)}` : 'nothing recent'}</span>
           </span>
         }>
-          {told.length === 0 ? <Empty>When you ask Claude to tell Mouse something, it shows here with Mouse&rsquo;s reply. Mouse acts on it straight away.</Empty> : (
+          {recent.shown.length === 0 ? <Empty>{told.length ? `Nothing in the last ${SHOWN_DAYS} days.` : <>When you ask Claude to tell Mouse something, it shows here with Mouse&rsquo;s reply. Mouse acts on it straight away.</>}</Empty> : (
             <ul className="divide-y divide-line">
-              {[...told].reverse().map((m) => (
+              {[...recent.shown].reverse().map((m) => (
                 <li key={m.id} className="px-4 py-2.5 text-sm sm:px-5">
-                  <p className="text-xs text-muted">{m.role === 'USER' ? 'Claude' : 'Mouse'} · {when(m.createdAt)}</p>
+                  <p className="text-xs text-muted">{m.role === 'USER' ? 'Said to Mouse' : 'Mouse'} · {when(m.createdAt)}</p>
                   <p className="mt-0.5 whitespace-pre-wrap">{m.content}</p>
+                  {m.role === 'USER' ? null : (
+                    <details className="mt-1.5">
+                      <summary className="cursor-pointer list-none text-xs font-medium text-accent [&::-webkit-details-marker]:hidden">Reply to Mouse</summary>
+                      <div className="mt-2">
+                        <PageChat page="Claude Connector" placeholder="Your answer…" thread={m.threadId} replyingTo={replyQuote(m.content)} />
+                      </div>
+                    </details>
+                  )}
                 </li>
               ))}
             </ul>
           )}
+          {recent.hidden ? <p className="px-4 pb-3 text-xs text-muted sm:px-5">{recent.hidden} older {recent.hidden === 1 ? 'message' : 'messages'} not shown. Mouse still has them.</p> : null}
         </Fold>
       </Card>
       <Card title="Muse">

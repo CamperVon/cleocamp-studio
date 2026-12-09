@@ -5,7 +5,7 @@ import { awaitReply, renderMouseText } from './chat'
 import { MouseFace } from './mouse-face'
 
 /** The pages that carry a box, as the server knows them (app/api/chat/route.ts). */
-export type ChatPage = 'Products' | 'Components' | 'ToDo' | 'Stylists' | 'Wholesale'
+export type ChatPage = 'Products' | 'Components' | 'ToDo' | 'Stylists' | 'Wholesale' | 'Claude Connector'
 
 type Reply = { text: string; writes?: Array<{ summary: string }> }
 
@@ -21,7 +21,13 @@ type Reply = { text: string; writes?: Array<{ summary: string }> }
  * typed here never lands in a practice chat left open there. Mouse's
  * search_chat still finds all of it.
  */
-export function PageChat({ page, placeholder }: { page: ChatPage; placeholder: string }) {
+export function PageChat({ page, placeholder, thread, replyingTo }: {
+  page: ChatPage; placeholder: string
+  /** Answer inside an existing conversation (the "From Claude" one) instead of this page's own. */
+  thread?: string
+  /** The item being answered, quoted ahead of the words so Mouse knows which one. */
+  replyingTo?: string
+}) {
   const key = `studio-mouse:page-thread:${page}`
   const router = useRouter()
   const [text, setText] = useState('')
@@ -32,6 +38,7 @@ export function PageChat({ page, placeholder }: { page: ChatPage; placeholder: s
   useEffect(() => () => { alive.current = false }, [])
 
   function threadId(): string {
+    if (thread) return thread
     let id: string | null = null
     try { id = localStorage.getItem(key) } catch { /* private window */ }
     if (!id) {
@@ -42,8 +49,9 @@ export function PageChat({ page, placeholder }: { page: ChatPage; placeholder: s
   }
 
   async function send() {
-    const message = text.trim()
-    if (!message || busy) return
+    const typed = text.trim()
+    if (!typed || busy) return
+    const message = replyingTo ? `Re: "${replyingTo}" ${typed}` : typed
     setBusy(true)
     setError(null)
     setReply(null)
