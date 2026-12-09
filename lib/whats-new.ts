@@ -361,6 +361,10 @@ export const WHATS_NEW: Update[] = [
     on: '2026-12-09', path: '/connector',
     text: "On the Claude Connector page you can now answer Mouse right there: tap \"Reply to Mouse\" under anything she said, and she replies in the same conversation. The page only shows the last two weeks now, so old items are out of the way. Mouse still has them.",
   },
+  {
+    on: '2026-12-09', path: '/purchase-orders',
+    text: "When Mouse plans or drafts a tee run, she now checks every colour against LA Dye Masters' weight price lines. She shows the dye cost per tee, warns when a colour sits right on a line, suggests filling a tier only for colours that sell steadily or pulling slow ones down, and keeps the run at Antonio's 1,000.",
+  },
 ]
 
 /** The updates no earlier edition carried, oldest first. `earlier` is the text of past editions. Pure. */

@@ -3120,6 +3120,27 @@ export const TOOLS: Record<string, Tool> = {
             ? [l.productVariant.product.name, l.productVariant.colorway?.customerName, l.productVariant.size]
                 .filter(Boolean).join(' / ')
             : (l.description ?? '')
+      // A garment-dyed run is checked against LA Dye Masters' price lines
+      // per colour (lib/dye-lots.ts, Brandon 9 Dec 2026). Advice, never a block.
+      let dyeLots: string | null = null
+      {
+        const byProduct = new Map<string, Map<string, number>>()
+        for (const l of po.lines) {
+          const v = l.productVariant
+          if (!v?.colorway) continue
+          const m = byProduct.get(v.productId) ?? new Map<string, number>()
+          m.set(v.colorway.customerName, (m.get(v.colorway.customerName) ?? 0) + Number(l.qtyOrdered))
+          byProduct.set(v.productId, m)
+        }
+        const { loadDyeColours, dyeRunPlan } = await import('@/lib/dye-lots')
+        const texts: string[] = []
+        for (const [pid, m] of byProduct) {
+          const d = await loadDyeColours(pid, m)
+          if (d?.dyed) texts.push(`${d.product}: ${dyeRunPlan(d.colours).text}`)
+        }
+        dyeLots = texts.length ? texts.join(' ') : null
+      }
+
       // Asked now, while the draft is open, rather than at the send.
       const pickPattern = await (await import('@/lib/po-patterns')).patternGate(po.id)
       return {
@@ -3134,9 +3155,11 @@ export const TOOLS: Record<string, Tool> = {
         supersedesNotFound: notFound.length ? notFound : undefined,
         carriedOverFromLastOrder: carriedOver(inherited, !!previous),
         stockAlreadyHeld: stockCheck?.tell,
+        dyeLots: dyeLots ?? undefined,
         tellTheUser:
           `Drafted as PO ${po.poNumber}. Not sent — open /po/${po.poNumber} to review and print. ` +
           (stockCheck ? `${stockCheck.tell} ` : '') +
+          (dyeLots ? `${dyeLots} ` : '') +
           (superseded.length ? `PO ${superseded.join(' and ')} cancelled, replaced by this one. ` : '') +
           (notFound.length ? `No PO ${notFound.join(' or ')} to cancel — check the number. ` : '') +
           (po.deliverTo
@@ -5482,6 +5505,50 @@ export const TOOLS: Record<string, Tool> = {
       }
       const s = await db.stylist.create({ data: { ...data, name: data.name }, select: { id: true, name: true, email: true } })
       return { saved: true, stylist: s }
+    },
+  },
+
+  dye_lot_plan: {
+    def: {
+      name: 'dye_lot_plan',
+      description:
+        'For a garment-dyed tee run (dyed by colour at LA Dye Masters): each colour lot\'s planned weight at 0.27 lb a tee, ' +
+        'its price tier, the dye cost per tee, weeks of stock at landing from real sales, and what to do about a price ' +
+        'line: keep a lot 3% under each line, fill a tier only for a steady seller, pull a slow colour down a tier, and ' +
+        'keep the run at Antonio\'s 1,000 minimum by moving tees between colours. Read-only. ALWAYS use it when ' +
+        'planning, suggesting or commenting on tee quantities by colour, and quote its per-tee dye costs; never work ' +
+        'the tiers out yourself. Advice for Cleo, who decides the quantities.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          productId: str('The product being run, e.g. the Cleo Tee'),
+          colours: {
+            type: 'array' as const,
+            description: 'Tees planned per colour, customer colour names as on the product',
+            items: { type: 'object' as const, properties: { colour: str('e.g. "Sunshine"'), tees: num('Tees in this colour') }, required: ['colour', 'tees'] },
+          },
+        },
+        required: ['productId', 'colours'],
+      },
+    },
+    run: async (i) => {
+      const { loadDyeColours, dyeRunPlan } = await import('@/lib/dye-lots')
+      const by = new Map<string, number>()
+      for (const c of (Array.isArray(i.colours) ? i.colours : []) as Array<{ colour?: string; tees?: number }>) {
+        if (c?.colour && Number(c.tees) > 0) by.set(String(c.colour), (by.get(String(c.colour)) ?? 0) + Number(c.tees))
+      }
+      if (!by.size) return { error: 'Give each colour and how many tees.' }
+      const d = await loadDyeColours(String(i.productId), by)
+      if (!d) return { error: `No product ${i.productId}` }
+      const plan = dyeRunPlan(d.colours)
+      return {
+        product: d.product,
+        ...(d.dyed ? {} : { note: `${d.product} has no dye-house colour names, so it may not be garment-dyed (pre-dyed fabric skips LA Dye Masters). Check before applying this.` }),
+        lots: plan.lots.map((l) => ({ colour: l.colour, tees: l.tees, lb: l.lb, tier: l.tier, dyePerTee: `$${(l.perTeeCents / 100).toFixed(2)}`, weeksOfStockAtLanding: l.weeksAtLanding ?? 'no steady sales', ...(l.risk ? { risk: l.risk } : {}), ...(l.suggestion ? { suggest: l.suggestion.why } : {}) })),
+        totalTees: plan.totalTees, dyeTotal: `$${(plan.totalCents / 100).toFixed(2)}`,
+        ...(plan.minimumNote ? { runMinimum: plan.minimumNote } : {}),
+        tellTheUser: plan.text,
+      }
     },
   },
 

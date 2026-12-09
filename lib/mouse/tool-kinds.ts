@@ -28,6 +28,7 @@ export const TOOL_KINDS: Record<string, ToolKind> = {
   find_customer: 'read-lane',
   find_contacts: 'read-lane',
   reorder_math: 'read-lane',
+  dye_lot_plan: 'look-up, Opus', // 9 Dec 2026: LA Dye Masters price lines per colour; planning a run is Opus's
   shopify_analytics: 'read-lane',
   unpaid_live_sales: 'read-lane',
   shipped_orders: 'read-lane',

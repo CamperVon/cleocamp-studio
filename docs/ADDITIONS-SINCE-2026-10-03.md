@@ -1062,6 +1062,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/mcp/told-view.ts` (`recentTold`, `replyQuote`), `app/(main)/connector/page.tsx`, `app/ui/page-chat.tsx`, `app/api/chat/route.ts` (page name), `tests/told-view.test.ts`.
 - **Needs:** nothing.
 
+### Tiered per-lot pricing checked when planning a production run
+- **Problem:** a dye house charging a flat price per colour lot by weight band means one unit too many in a colour can double that colour's cost, and the assistant only noticed lots sitting on a band edge after the quantities were set.
+- **Change:** a pure planner takes units per colour, plans each lot's weight at a deliberately heavy weight per unit, keeps a 3% buffer under every band edge, and says the cost per unit for each colour. It flags lots inside the buffer or just over the band below, suggests filling a band only where weeks of stock at landing (from the same sales figures as the reorder maths) stay under 26, suggests pulling slow colours down a band, and warns when suggestions would take the run under a maker's minimum. A read-only tool exposes it, the draft-order tool appends it for any product whose colourways carry dye-house names, the router sends dye questions to the stronger model, and a prompt rule requires it. The bands, weight, buffer and minimum are constants at the top of the file.
+- **Files:** `lib/dye-lots.ts`, `lib/mouse/tools.ts` (`dye_lot_plan`, `create_purchase_order`), `lib/mouse/tool-kinds.ts`, `lib/mouse/route.ts`, `lib/mouse/prompt.ts`, `tests/dye-lots.test.ts`, `tests/tool-kinds.test.ts`.
+- **Needs:** sales history (Shopify) for the "steady seller" judgement; works without it, treating every colour as not steady.
+
 ---
 
 ## Setup notes for a new install

@@ -66,7 +66,7 @@ const JUDGEMENT = /\b(why|should|recommend\w*|suggest\w*|plan\w*|best|compare\w*
  * the tool (8 Oct 2026). "file" is already an action word. An email's
  * whole text (open_email) is ASKS_EMAIL_BODY below.
  */
-export const NEEDS_OPUS_TOOL = /\b(pdfs?|photos?|pictures?|images?|attachments?|scans?|spec sheets?|colou?r cards?|tech packs?|draft orders?|drafts?|unsent|invoices?|payment links?|invoice links?|checkout links?|muse|stylist (?:inventory|stock)|line ?sheets?|patterns?)\b/
+export const NEEDS_OPUS_TOOL = /\b(pdfs?|photos?|pictures?|images?|attachments?|scans?|spec sheets?|colou?r cards?|tech packs?|draft orders?|drafts?|unsent|invoices?|payment links?|invoice links?|checkout links?|muse|stylist (?:inventory|stock)|line ?sheets?|patterns?|dye(?:s|d|ing)?|dye lots?|price tiers?)\b/
 
 /**
  * Asking what an email says: its wording, not whether it came (9 Oct 2026).
