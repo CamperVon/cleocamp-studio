@@ -7,8 +7,8 @@ const input = 'w-full min-w-0 rounded-lg border border-line bg-bg px-3 py-2 text
 const small = 'rounded-lg border border-line px-3 py-1.5 text-xs disabled:opacity-40'
 const MAX = 4 * 1024 * 1024
 
-export type Targets = Record<'product' | 'component' | 'vendor', Array<{ id: string; name: string }>>
-const LABEL = { product: 'Products', component: 'Components', vendor: 'Vendors' } as const
+export type Targets = Record<'product' | 'component' | 'vendor' | 'purchase_order', Array<{ id: string; name: string }>>
+const LABEL = { product: 'Products', component: 'Components', vendor: 'Vendors', purchase_order: 'Purchase orders' } as const
 
 /** One picker for every record a file can be linked to, grouped. Value is "kind:id". */
 function RecordPicker({ targets, value, onChange }: { targets: Targets; value: string; onChange: (v: string) => void }) {
@@ -44,7 +44,7 @@ const ACCEPT = 'application/pdf,image/jpeg,image/png,image/webp,image/gif,text/c
  * 2026: "a files section where we can find tech paks ... prolly should live
  * in the products page"). Kept in Files like any other.
  */
-export function AddFileTo({ kind, recordId }: { kind: 'product' | 'component' | 'vendor'; recordId: string }) {
+export function AddFileTo({ kind, recordId }: { kind: keyof Targets; recordId: string }) {
   const router = useRouter()
   const ref = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState(false)

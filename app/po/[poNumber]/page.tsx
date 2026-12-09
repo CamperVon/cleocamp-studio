@@ -5,6 +5,8 @@ import { db } from '@/lib/db'
 import { asSkuDisplayMode, lineLabel, lineView } from '@/lib/po-snapshot'
 import { patternLine } from '@/lib/patterns'
 import { asDocLanguage, confirmSentence, formatDate, label, type DocLanguage } from '@/lib/po-strings'
+import { pdfPhotos, poFiles } from '@/lib/po-files'
+import { AddFileTo } from '@/app/(main)/files/file-controls'
 
 export const dynamic = 'force-dynamic'
 
@@ -23,14 +25,18 @@ export default async function PurchaseOrderDoc({
   params: Promise<{ poNumber: string }>
 }) {
   const { poNumber } = await params
+  // By number, or by id: a file's link to an order keeps the id (lib/files.ts recordHref).
   const po = await db.purchaseOrder.findFirst({
-    where: { poNumber },
+    where: { OR: [{ poNumber }, { id: poNumber }] },
     include: {
       vendor: true, forProduct: true,
       lines: { orderBy: { id: 'asc' }, include: { component: true, pattern: true, productVariant: { include: { product: { include: { style: { include: { patterns: true } } } }, colorway: true } } } },
     },
   })
   if (!po) notFound()
+  // Photos kept on the order print under Reference, as on the PDF (lib/po-files.ts).
+  const kept = await poFiles(po.id)
+  const photos = pdfPhotos(kept)
   po.lines = sortPoLines(po.lines)
   // A colour not on Shopify still shows a photo (lib/variant-photos.ts).
   await (await import('@/lib/variant-photos')).fillPhotos(db, po.lines)
@@ -239,6 +245,21 @@ export default async function PurchaseOrderDoc({
         </div>
       ) : null}
 
+      {photos.length ? (
+        <div className="mt-6 border-t border-[#DEDFDB] pt-3.5">
+          <h2 className="mb-1.5 font-sans text-[8.5pt] uppercase tracking-[0.11em] text-[#6A736F]">{t('reference')}</h2>
+          <div className="flex flex-wrap gap-4">
+            {photos.map((p, i) => (
+              <figure key={i} className="w-[240px] break-inside-avoid">
+                {/* eslint-disable-next-line @next/next/no-img-element -- a stored data URI */}
+                <img src={p.src} alt={p.title} className="max-h-[340px] w-full object-contain" />
+                <figcaption className="mt-1 text-[8pt] text-[#6A736F]">{p.title}</figcaption>
+              </figure>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       <div className="mt-7 text-[9pt] text-[#8B9491]">
         {confirmLine.split('\n').filter(Boolean).map((l, i) => <span key={i}>{l}<br /></span>)}
         {contactLines.map((l, i) => <span key={i}>{l}<br /></span>)}
@@ -247,6 +268,12 @@ export default async function PurchaseOrderDoc({
       <div className="no-print mt-10 flex flex-wrap items-start gap-5 border-t border-[#DEDFDB] pt-4 text-[9pt] text-[#8B9491]">
         <PdfButton path={`/po/${po.poNumber}/pdf`} name={`PO-${po.poNumber}`} />
         <span>or print this page from your browser.</span>
+      </div>
+      {/* Files that go out with the order: photos print above, and every one
+          is attached to the PO email (lib/po-files.ts). */}
+      <div className="no-print mt-4 text-[9pt] text-[#8B9491]">
+        {kept.length ? <p className="mb-1">Goes with this order: {kept.map((f) => f.title).join(', ')}</p> : null}
+        <AddFileTo kind="purchase_order" recordId={po.id} />
       </div>
     </main>
   )
