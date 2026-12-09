@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { arrange, headline, midLine, render, splitWho, stockSummary, whenLabel, ageLabel, type Item } from '../lib/mouse/daily-cheese'
+import { arrange, headline, midLine, pickStale, render, splitWho, stockSummary, whenLabel, ageLabel, type Item } from '../lib/mouse/daily-cheese'
 import { coversPo, sameDayRepeats } from '../lib/mouse/dupes'
 
 // Friday 4 Dec 2026's real edition (35 lines), as the new layout gathers it.
@@ -30,7 +30,7 @@ export function friday(): Item[] {
     { on: today, tag: 'SUPPORT', kind: 'support', sentence: '13', title: 'Say yes to 13 customer replies', note: 'Mouse has drafted each one. Customers are waiting on all 13.', href: 'https://admin.cleocamp.com/support' },
     po('2387', 'L&L', '', '2026-11-20'),
     po('2412', 'Staples', 'Sparkle Tee', '2026-11-28'),
-    po('2417', "Antonio's", 'Long Sleeve Cleo Tee', '2026-12-20', { tag: 'DRAFT', brief: "PO 2417 Antonio's, Long Sleeve Cleo Tee, still a draft since 5 Nov" }),
+    po('2417', "Antonio's", 'Long Sleeve Cleo Tee', '2026-12-20', { tag: 'DRAFT', since: d('2026-11-05') }),
     todo('Jane: collect the first 21 Tutus from Staples (W7 B7 P7) on Fri 4 Dec', '2026-12-04', { pressing: true, note: 'This is PO 2424 coming due, so logging it in ticks off the PO too.' }),
     todo("Wilde's (Maddi and Natasha) want to order Tutus at the end of next week", '2026-12-04'),
     todo('Upload November 2026 sales data to Numeral (or mark none to upload)', '2026-12-04'),
@@ -50,10 +50,10 @@ test("Friday's 35 lines: three on top, in the fixed order", () => {
   const a = arrange(friday(), today)
   assert.deepEqual(a.top.map((i) => i.title), ['Say yes to 13 customer replies', 'Collect the first 21 Tutus from Staples (W7 B7 P7) on Fri 4 Dec', 'Decide restocks for 6 products'])
   assert.equal(a.top[1].who, 'Jane')
-  assert.deepEqual(a.later.map((g) => [g.label, g.items.length]), [['Also due today', 2], ['Late deliveries', 3], ['Past due, newest first', 8]])
+  assert.deepEqual(a.later.map((g) => [g.label, g.items.length]), [['Also due today', 2], ['Late deliveries', 2], ['Draft POs not sent yet', 1], ['Past due, newest first', 8]])
   // Newest first: the one that slipped this week is still live.
-  assert.match(a.later[2].items[0].title!, /^Pay Devon/)
-  assert.match(a.later[2].items[7].title!, /Flower Hair Ties/)
+  assert.match(a.later[3].items[0].title!, /^Pay Devon/)
+  assert.match(a.later[3].items[7].title!, /Flower Hair Ties/)
   assert.equal(headline(a.top.length, 13), '3 to do first. 13 more can wait.')
 })
 
@@ -119,15 +119,63 @@ test('the email: headline first, three numbered, the rest folded, every app upda
   assert.match(r.text, /1\. Say yes to 13 customer replies — Today/)
   assert.match(r.text, /2\. Collect the first 21 Tutus .* — Today \(Jane\)/)
   assert.match(r.text, /3\. Decide restocks for 6 products — By Tue 8 Dec/)
-  assert.match(r.text, /- Late deliveries \(3\): PO 2412 Staples, Sparkle Tee; PO 2387 L&L; PO 2417 Antonio's/)
+  // One delivery per line, with how late it is; a draft is never under "late".
+  assert.match(r.text, /Late deliveries \(2\):\n- PO 2412 Staples, Sparkle Tee — 6 days late\n- PO 2387 L&L — 14 days late\n/)
+  assert.match(r.text, /Draft POs not sent yet \(1\):\n- PO 2417 Antonio's, Long Sleeve Cleo Tee — Draft since 5 Nov\n/)
+  assert.ok(!/still a draft/.test(r.text))
   // lib/whats-new.ts finds each update in an earlier edition's text to announce it once.
   for (const n of news) assert.ok(r.text.includes(n.text))
-  assert.equal((r.html.match(/<details/g) ?? []).length, 3)
+  assert.equal((r.html.match(/<details/g) ?? []).length, 2)
   assert.ok(!/<script/i.test(r.html))
-  assert.match(r.html, /Still needed\? 1 old to-do/)
+  assert.match(r.html, /1 old to-do to keep or close/)
+  assert.match(r.html, /Go through it on Home/)
+  assert.match(r.html, /href="https:\/\/admin\.cleocamp\.com\/#still-needed"/)
 })
 
 test('a quiet morning says so', () => {
   const r = render({ dateLabel: 'Monday, 7 December', quote: { text: 'q', who: 'w' }, arranged: arrange([], today), customers: [], stale: [], tidy: [], news: [], today })
   assert.match(r.text, /Nothing needs you today\./)
+})
+
+// Wednesday 9 Dec 2026's 32 old to-dos, as one paragraph of links: "garbage and useless".
+test('old to-dos: only money, then stock, at most three, the rest one link', () => {
+  const s = (text: string, age = '4 wks') => ({ text, age, href: 'https://admin.cleocamp.com/items#rec-x' })
+  const stale = [
+    s('physical count of the sample sale inventory (not tracked in Shopify)', '3 months'),
+    s('order Liberty fabric for the next Story Dress run', '2 months'),
+    s("pay Rudy's Grading $260 once Rudy sends payment info", '2 months'),
+    s("pay Knit Collab's sample invoice for the Cleo Sweater ($637.62) when it arrives", '6 wks'),
+    s('get a count of Cleo Tee trims left at Antonio\'s once PO 2360 is finished', '6 wks'),
+    s('order Silver Cleo Bags from Lorena once on hand is down to 2', '5 wks'),
+    s('pay Julia Ling Kelleher invoice #038, "Cleo Film", $300'),
+    s('Carole Sarlo is requesting payment'),
+    s('Gift ideas'),
+    s('Black You Dress running low, decide on a production reorder', '3 wks'),
+    s('confirm Cinturificiog has been paid for PO 2403 (Boy Belts)', '3 wks'),
+  ]
+  const p = pickStale(stale)
+  assert.deepEqual(p.shown.map((x) => [x.why, x.text.slice(0, 12)]), [['Money', "pay Rudy's G"], ['Money', "pay Knit Col"], ['Money', 'pay Julia Li']])
+  assert.equal(p.moreMoney, 2)
+  // No money: stock shows. Neither: nothing but the count.
+  assert.deepEqual(pickStale(stale.filter((x) => !/pay|paid|\$/.test(x.text))).shown.map((x) => x.why), ['Stock', 'Stock'])
+  assert.equal(pickStale([s('Gift ideas')]).shown.length, 0)
+
+  const r = render({ dateLabel: 'Wednesday, 9 December', quote: { text: 'q', who: 'w' }, arranged: arrange([], today), customers: [], stale, tidy: [], news: [], today })
+  assert.match(r.text, /11 old to-dos to keep or close\n- Money: Pay Rudy's Grading \$260 once Rudy sends payment info \(2 months old\)\n/)
+  assert.match(r.text, /8 more, 2 of them about money\. Keep or close each on Home: https:\/\/admin\.cleocamp\.com\/#still-needed/)
+  assert.ok(!r.text.includes('Gift ideas'))
+  assert.ok(!r.html.includes('Gift ideas'))
+  assert.match(r.html, /Go through all 11 on Home/)
+})
+
+test('a draft PO is never a late delivery, however old', () => {
+  const draft = po('2427', 'Cinturificiog', 'Boy Belt', '2026-11-01', { tag: 'DRAFT', since: d('2026-12-01') })
+  const late = po('2412', 'Staples', 'Sparkle Tee', '2026-11-28')
+  const filler = [1, 2, 3].map((n) => todo(`Thing ${n}`, '2026-12-04', { tag: 'URGENT' }))
+  const a = arrange([...filler, draft, late], today)
+  assert.deepEqual(a.later.map((g) => [g.label, g.items.map((i) => i.brief)]), [
+    ['Late deliveries', ['PO 2412 Staples, Sparkle Tee']],
+    ['Draft POs not sent yet', ['PO 2427 Cinturificiog, Boy Belt']],
+  ])
+  assert.equal(whenLabel(draft, today), 'Draft since 1 Dec')
 })

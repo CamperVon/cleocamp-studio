@@ -1080,6 +1080,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/po.ts` (`sizeRank`, `sortPoLines`), `lib/po-pdf.tsx`, `app/po/[poNumber]/page.tsx`, `app/(main)/purchase-orders/page.tsx`, `lib/mcp/tools.ts`, `lib/mouse/context.ts`, `lib/mouse/records.ts`, `lib/mouse/tools.ts` (`update_purchase_order_lines`), `tests/po-line-order.test.ts`.
 - **Needs:** nothing.
 
+### Daily digest: one item per line, drafts never "late", stale to-dos cut to what costs money
+- **Problem:** the lower half of the daily digest email ran its lists together as one paragraph of links separated by semicolons. Thirty-odd stale to-dos (open three weeks or more) filled half a phone screen and could not be scanned, and a draft purchase order that had never been sent was listed under "Late deliveries".
+- **Change:** every "Later" group, and the tidy-up list, renders as a table with one item per row and how late or how old on the right (late in red). Draft POs get their own group, "Draft POs not sent yet", with the day they were made; a draft is never counted as late. Stale to-dos show a count, at most three picked by fixed words (money first: pay, paid, payment, invoice, a dollar amount; then stock: running low, reorder, restock, sold out), oldest first, and one button to the home page's "Still needed?" list (now anchored `#still-needed`), saying how many more are about money. Multi-product PO lines name two products and "N more".
+- **Files:** `lib/mouse/daily-cheese.ts` (`pickStale`, `arrange`, `whenLabel`, `render`), `app/ui/suggested-closes.tsx`, `app/(main)/page.tsx`, `tests/daily-cheese-layout.test.ts`.
+- **Needs:** email.
+
 ---
 
 ## Setup notes for a new install
