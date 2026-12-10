@@ -386,6 +386,10 @@ export const WHATS_NEW: Update[] = [
     on: '2026-12-09', path: '/components',
     text: 'Mouse no longer asks "is this the same delivery?" when two deliveries of the same thing name different packing lists or invoices. Same paperwork, or none, still gets the question.',
   },
+  {
+    on: '2026-12-10',
+    text: "When you only cc Mouse on an email, she reads it as an FYI. She won't make to-dos or questions out of what it asks the other people on it, and only answers if you speak to her by name.",
+  },
 ]
 
 /** The updates no earlier edition carried, oldest first. `earlier` is the text of past editions. Pure. */

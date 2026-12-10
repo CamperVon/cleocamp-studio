@@ -121,3 +121,44 @@ test('only the top Authentication-Results counts: a sender-written one below is 
   const r = `Authentication-Results: amazonses.com; dkim=none; dmarc=none;\r\nAuthentication-Results: fake; dkim=pass header.d=brandco.com;\r\nFrom: b@brandco.com\r\n\r\nx`
   assert.equal(signedForFromDomain(r), false)
 })
+
+// Brandon, 10 Dec 2026: "If mouse is cc'd on an email she should not intepret
+// that message as something directed to her." Every email, not only the team's.
+test('an email that only copies Mouse is marked copied, from its own headers', async () => {
+  const { ccLineFromHeaders, onlyCopied, toLineFromHeaders } = await import('../lib/mouse/team-mail')
+  const raw = 'From: Brandon <brandon@cleocamp.com>\r\nTo: Michael <michael@calamosilk.com>\r\nCc: Studio Mouse <mouse@send.cleocamp.com>,\r\n jane@cleocamp.com\r\nSubject: swatches\r\n\r\nMichael, can you send the swatches by Friday?\nTo: mouse@send.cleocamp.com'
+  const to = toLineFromHeaders(raw)
+  const cc = ccLineFromHeaders(raw)
+  assert.equal(cc, 'Studio Mouse <mouse@send.cleocamp.com>, jane@cleocamp.com')
+  // Resend's delivery address is always Mouse's, copied or not.
+  assert.equal(onlyCopied('mouse@send.cleocamp.com', to, cc), true)
+
+  // Written to Mouse, copying others: hers.
+  assert.equal(onlyCopied('mouse@send.cleocamp.com', 'mouse@send.cleocamp.com', 'brandon@cleocamp.com'), false)
+  // In both lines: written to her.
+  assert.equal(onlyCopied('mouse@send.cleocamp.com', 'Mouse <MOUSE@send.cleocamp.com>', 'mouse@send.cleocamp.com'), false)
+  // Another of our mailboxes copied, Mouse's own address nowhere.
+  assert.equal(onlyCopied('po@send.cleocamp.com', 'antonio@empire.com', 'po@send.cleocamp.com'), true)
+  assert.equal(onlyCopied('po@send.cleocamp.com', 'po@send.cleocamp.com', null), false)
+})
+
+test('when the headers do not show Mouse copied, the email is read as before', async () => {
+  const { onlyCopied } = await import('../lib/mouse/team-mail')
+  // Headers could not be fetched.
+  assert.equal(onlyCopied('mouse@send.cleocamp.com', null, null), false)
+  // Forwarded on by Google, or Bcc: our mailbox is on neither line.
+  assert.equal(onlyCopied('studio@send.cleocamp.com', 'studio@cleocamp.com', null), false)
+  // A lookalike in Cc is not ours.
+  assert.equal(onlyCopied('mouse@send.cleocamp.com', 'michael@calamosilk.com', 'notmouse@send.cleocamp.com'), false)
+})
+
+test('the nightly read opens a copied email by saying it is an FYI', async () => {
+  const { mailHeading } = await import('../lib/mouse/team-mail')
+  const at = new Date('2026-12-10T14:00:00Z')
+  const copied = mailHeading({ from: 'brandon@cleocamp.com (Brandon)', deliveredTo: 'mouse@send.cleocamp.com', copied: true, toLine: 'michael@calamosilk.com', at })
+  assert.match(copied, /^--- COPIED, FYI only/)
+  assert.match(copied, /written to michael@calamosilk\.com/)
+  assert.doesNotMatch(copied, /to mouse@/)
+  const direct = mailHeading({ from: 'michael@calamosilk.com', deliveredTo: 'mouse@send.cleocamp.com', copied: false, toLine: 'mouse@send.cleocamp.com', at })
+  assert.equal(direct, '--- from michael@calamosilk.com to mouse@send.cleocamp.com, 2026-12-10T14:00\n')
+})

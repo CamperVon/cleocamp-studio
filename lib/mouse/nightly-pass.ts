@@ -4,7 +4,7 @@ import { htmlToText } from '@/lib/html-to-text'
 import { fileAttachments, readableAttachmentsIn, textFromAttachments } from '@/lib/inbound-body'
 import { personFromInboundAddress } from '@/lib/mouse/identity'
 import { asPerson } from '@/lib/mouse/actor'
-import { NOT_FROM_EMAIL, asEmailRun, inboundFacts, speaksToMouse } from '@/lib/mouse/team-mail'
+import { NOT_FROM_EMAIL, asEmailRun, inboundFacts, mailHeading, onlyCopied, speaksToMouse, type InboundFacts } from '@/lib/mouse/team-mail'
 
 /**
  * The nightly think.
@@ -19,6 +19,9 @@ import { NOT_FROM_EMAIL, asEmailRun, inboundFacts, speaksToMouse } from '@/lib/m
  * price or a count. Whoever can email the company must not be able to move the
  * numbers; a proposal that names the exact change is the compromise.
  */
+const COPIED_EXAMPLE = `So "Michael, can you send the swatches by Friday?" from Brandon to Michael,
+copying you, raises nothing: it is Michael's to answer and Brandon's to chase.`
+
 const RULES = `You are doing the nightly pass. Nobody is watching, so be useful rather than
 chatty.
 
@@ -48,6 +51,16 @@ they style for), what they asked for or what went out, dates, and whether we
 have it on hand now. Say plainly what you could not read (a screenshot, an
 attachment) so the person can add it when they say yes. Never record it
 yourself from the email: the yes does that.
+
+An email marked COPIED was written to someone else, with you only on the cc
+line (Brandon, 10 Dec 2026: "If mouse is cc'd on an email she should not
+interpret that message as something directed to her"). It is background, an FYI.
+Whatever it asks, it asks of the people it is written to, so it is never a task
+for you: no todo, no flag, no question about what it asks, proposes or promises,
+and nothing about replying to it. Let it inform what you know. Only where it
+states a settled fact that changes a record (a ship date, a price, a delivery
+logged in) may you raise the one question naming that change, as for any mail.
+${COPIED_EXAMPLE}
 
 If a message needs something you cannot do, or you cannot make sense of it,
 call flag_for_brandon with what it was and why.
@@ -136,13 +149,15 @@ explains the concern. If you recorded what they told you and nothing needs them,
 reply with exactly NO_REPLY: the change in the app is the record. Plain text, no
 markdown headings. Do not sign it.`
 
-async function answerTeamQuestions(mail: Array<{ id: string; fromAddress: string; toAddress: string; emailId?: string; subject: string | null; messageId: string | null; body: string; raw: unknown }>): Promise<{ answered: number; applied: Set<string> }> {
+type FactsOf = (emailId: string | undefined) => Promise<InboundFacts>
+
+async function answerTeamQuestions(mail: Array<{ id: string; fromAddress: string; toAddress: string; emailId?: string; subject: string | null; messageId: string | null; body: string; raw: unknown }>, factsOf: FactsOf = inboundFacts): Promise<{ answered: number; applied: Set<string> }> {
   let answered = 0
   const applied = new Set<string>()
   const allTools = Object.keys((await import('@/lib/mouse/tools')).TOOLS)
   for (const m of mail) {
     try {
-      if (await answerOneTeamEmail(m, allTools, applied)) answered++
+      if (await answerOneTeamEmail(m, allTools, applied, factsOf)) answered++
     } catch (e) {
       // Never silent (Brandon, 23 Oct 2026: "if one of us sends an email, it
       // should be dealt with"). The proposal read below still sees it, files included.
@@ -156,7 +171,7 @@ async function answerTeamQuestions(mail: Array<{ id: string; fromAddress: string
 type TeamMail = Parameters<typeof answerTeamQuestions>[0][number]
 
 /** One email from the team: applied or answered as them. True when a reply was sent. */
-async function answerOneTeamEmail(m: TeamMail, allTools: string[], applied: Set<string>): Promise<boolean> {
+async function answerOneTeamEmail(m: TeamMail, allTools: string[], applied: Set<string>, factsOf: FactsOf): Promise<boolean> {
   const who = await personFromInboundAddress(m.fromAddress)
   if (!who || !TEAM.includes(who.id)) return false
   const p = await db.person.findUnique({ where: { id: who.id }, select: { name: true, email: true, external: true } })
@@ -166,7 +181,7 @@ async function answerOneTeamEmail(m: TeamMail, allTools: string[], applied: Set<
   // (Brandon, 14 Oct 2026: "If Mouse is cc'd on an email it should not
   // respond unless directly asked a question"); it is read for proposals
   // like any other mail. Look-ups only when it does answer.
-  const facts = await inboundFacts(m.emailId)
+  const facts = await factsOf(m.emailId)
   const apply = facts.toMouse && facts.verified
   if (!facts.toMouse && !speaksToMouse(m.body)) return false
   // Claimed first: mail arriving together starts passes together.
@@ -231,6 +246,15 @@ export async function nightlyPass(source = 'nightly-pass') {
   // The team's own email first: applied when verified and sent to Mouse,
   // answered with look-ups otherwise (lib/mouse/team-mail.ts). A failure here
   // must never stop the mail being read for proposals.
+  // One look at each email's own headers per pass, shared by the team
+  // answers and the read below (who it was written to, who was only copied).
+  const seen = new Map<string, Promise<InboundFacts>>()
+  const factsOf: FactsOf = (emailId) => {
+    if (!emailId) return inboundFacts(undefined)
+    let f = seen.get(emailId)
+    if (!f) seen.set(emailId, (f = inboundFacts(emailId)))
+    return f
+  }
   let emailAnswers = 0
   let applied = new Set<string>()
   try {
@@ -239,7 +263,7 @@ export async function nightlyPass(source = 'nightly-pass') {
       emailId: (m.raw as { data?: { email_id?: string } })?.data?.email_id,
       body: (m.text?.trim() || (m.html ? htmlToText(m.html) : '') || '(no body)').slice(0, 4000),
       raw: m.raw,
-    })))
+    })), factsOf)
     emailAnswers = t.answered
     applied = t.applied
   } catch (e) {
@@ -268,10 +292,15 @@ export async function nightlyPass(source = 'nightly-pass') {
             // than left to guess at a bare run of digits. See
             // lib/mouse/identity.ts.
             const person = await personFromInboundAddress(m.fromAddress)
+            const emailId = (m.raw as { data?: { email_id?: string } })?.data?.email_id
+            // Copied, not written to Mouse: marked, so it is read as an FYI.
+            // Resend's toAddress is the mailbox it was delivered to, always
+            // ours, so the headers decide (lib/mouse/team-mail.ts).
+            const facts = await factsOf(emailId)
+            const copied = onlyCopied(m.toAddress, facts.toLine, facts.ccLine)
             // A text sent as MMS has its words in an attachment, not the body
             // (lib/inbound-body.ts). Fetch them once and keep them on the row.
             if (!m.text?.trim() && !m.html?.trim()) {
-              const emailId = (m.raw as { data?: { email_id?: string } })?.data?.email_id
               const got = await textFromAttachments(emailId, m.raw)
               if (got) {
                 m.text = got
@@ -280,7 +309,6 @@ export async function nightlyPass(source = 'nightly-pass') {
             }
             let fileNote = ''
             if (person && TEAM.includes(person.id) && readableAttachmentsIn(m.raw).length) {
-              const emailId = (m.raw as { data?: { email_id?: string } })?.data?.email_id
               const att = await fileAttachments(emailId, m.raw)
               const room = Math.max(0, MAX_TEAM_FILES - teamFiles.length)
               const kept = att.files.slice(0, room)
@@ -295,7 +323,7 @@ export async function nightlyPass(source = 'nightly-pass') {
               : []
             const from = person ? `${m.fromAddress} (${person.name})` : m.fromAddress
             return (
-              `--- from ${from} to ${m.toAddress}, ${m.receivedAt.toISOString().slice(0, 16)}\n` +
+              mailHeading({ from, deliveredTo: m.toAddress, copied, toLine: facts.toLine, at: m.receivedAt }) +
               // A Gmail reply often carries only an HTML part — raw markup
               // fed to the model here is wasted tokens and noise it has to
               // read around. See lib/html-to-text.ts.

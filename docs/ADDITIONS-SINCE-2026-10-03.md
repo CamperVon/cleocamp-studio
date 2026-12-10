@@ -1104,6 +1104,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/inventory-duplicate.ts` (`paperworkNumbers`, `differentPaperwork`, `EventKey.note`), `tests/inventory-duplicate.test.ts`.
 - **Needs:** nothing.
 
+### Email that only copies the assistant is read as an FYI
+- **Problem:** the inbound webhook's `to` is the mailbox the email was delivered to, so every email reaching the assistant reads as written to it, even when it was only on the Cc line. The background read of unread mail then treated requests between other people ("can you send the swatches by Friday?") as its own work and raised to-dos and questions for them. The team-email path already checked the real To line; the general mail read did not.
+- **Change:** the read now fetches each email's own headers once per pass and marks it copied when our mailbox is on the Cc line and not the To line (`onlyCopied`; mail naming our mailbox on neither line, such as Bcc or a forward from another inbox, is read as before). A copied email opens with "COPIED, FYI only ... written to <To line>" (`mailHeading`), and the read's rules say it is background: no to-dos, flags or questions about what it asks, only a question for a change to records it states as settled fact.
+- **Files:** `lib/mouse/team-mail.ts` (`ccLineFromHeaders`, `addressesIn`, `onlyCopied`, `mailHeading`, `inboundFacts` now returns the To and Cc lines), `lib/mouse/nightly-pass.ts` (`RULES`, per-pass headers cache), `tests/team-mail.test.ts`.
+- **Needs:** email (inbound, Resend's raw message for the headers).
+
 ---
 
 ## Setup notes for a new install

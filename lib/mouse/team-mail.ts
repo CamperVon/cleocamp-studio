@@ -147,9 +147,40 @@ export function signedForFromDomain(rawMessage: string): boolean {
  * read as written to Mouse, and acted on.
  */
 export function toLineFromHeaders(rawMessage: string): string | null {
+  return headerLine(rawMessage, 'to')
+}
+
+/** The Cc line from a raw message's own headers, unfolded. Pure. */
+export function ccLineFromHeaders(rawMessage: string): string | null {
+  return headerLine(rawMessage, 'cc')
+}
+
+function headerLine(rawMessage: string, name: string): string | null {
   const head = (rawMessage.split(/\r?\n\r?\n/)[0] ?? '').replace(/\r?\n[ \t]+/g, ' ')
-  const line = head.split(/\r?\n/).find((l) => /^to:/i.test(l))
-  return line ? line.replace(/^to:\s*/i, '').trim() : null
+  const re = new RegExp(`^${name}:`, 'i')
+  const line = head.split(/\r?\n/).find((l) => re.test(l))
+  return line ? line.replace(re, '').trim() : null
+}
+
+/** The bare, lower-case addresses in a header line or Resend's `to`. Pure. */
+export function addressesIn(line: string | null | undefined): string[] {
+  return (line ?? '').toLowerCase().match(/[\w.+'-]+@[\w.-]+\.[a-z]{2,}/g) ?? []
+}
+
+/**
+ * Was Mouse only copied? True when the mailbox the email was delivered to is
+ * on the Cc line and not on the To line: it was written to someone else
+ * (Brandon, 10 Dec 2026: "If mouse is cc'd on an email she should not
+ * interpret that message as something directed to her"). Mail that names our
+ * mailbox on neither line (forwarded on by Google, or Bcc) is not called
+ * copied, since nothing shows who it was written to. Pure.
+ */
+export function onlyCopied(deliveredTo: string, toLine: string | null, ccLine: string | null): boolean {
+  const ours = addressesIn(deliveredTo).filter((a) => /@send\.cleocamp\.com$/.test(a))
+  if (!ours.length || toLine == null) return false
+  const to = new Set(addressesIn(toLine))
+  const cc = new Set(addressesIn(ccLine))
+  return !ours.some((a) => to.has(a)) && ours.some((a) => cc.has(a))
 }
 
 /** The sender's own text, above anything quoted or forwarded. Pure. */
@@ -176,9 +207,10 @@ export function speaksToMouse(body: string): boolean {
  * needed, its raw message. Anything unknown counts against: not verified,
  * not addressed to Mouse.
  */
-export async function inboundFacts(emailId: string | undefined): Promise<{ verified: boolean; toMouse: boolean }> {
+export type InboundFacts = { verified: boolean; toMouse: boolean; toLine: string | null; ccLine: string | null }
+export async function inboundFacts(emailId: string | undefined): Promise<InboundFacts> {
   const key = process.env.RESEND_API_KEY
-  const none = { verified: false, toMouse: false }
+  const none = { verified: false, toMouse: false, toLine: null, ccLine: null }
   if (!emailId || !key) return none
   try {
     const r = await fetch(`https://api.resend.com/emails/receiving/${emailId}`, { headers: { Authorization: `Bearer ${key}` } })
@@ -190,8 +222,20 @@ export async function inboundFacts(emailId: string | undefined): Promise<{ verif
     const to = text ? toLineFromHeaders(text) : null
     // No DMARC record at the sender's domain: its own signature is the proof.
     const verified = dmarc === 'pass' || (!!text && signedForFromDomain(text))
-    return { verified, toMouse: !!to && addressedToMouse(to) }
+    return { verified, toMouse: !!to && addressedToMouse(to), toLine: to, ccLine: text ? ccLineFromHeaders(text) : null }
   } catch {
     return none
   }
+}
+
+/**
+ * The line that opens each email in the nightly read. A copied email says so
+ * first, with who it was really written to, because the mailbox it reached is
+ * always Mouse's own. Pure.
+ */
+export function mailHeading(m: { from: string; deliveredTo: string; copied: boolean; toLine: string | null; at: Date }): string {
+  const when = m.at.toISOString().slice(0, 16)
+  return m.copied
+    ? `--- COPIED, FYI only: from ${m.from}, written to ${m.toLine}, you were only cc'd, ${when}\n`
+    : `--- from ${m.from} to ${m.deliveredTo}, ${when}\n`
 }
