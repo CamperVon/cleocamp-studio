@@ -1116,6 +1116,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/whats-new.ts` (`Update.title`, `unannounced`, `updateAnchor`, `byDay`), `lib/mouse/daily-cheese.ts` (`newLines`, `render`), `app/(main)/whats-new/page.tsx`, `app/ui/nav-bar.tsx`, `tests/daily-cheese-links.test.ts`, `tests/daily-cheese-layout.test.ts`.
 - **Needs:** email.
 
+### New Shopify variants always charge sales tax
+- **Problem:** a new size or colour added to a Shopify listing copied its sibling's "charge tax" setting, so one untaxed variant would quietly make every variant cloned from it untaxed too.
+- **Change:** `variantInput` now always sends `taxable: true`. Everything else is still copied from the sibling.
+- **Files:** `lib/shopify-variants.ts`, `tests/shopify-variants.test.ts`.
+- **Needs:** Shopify.
+
 ---
 
 ## Setup notes for a new install
