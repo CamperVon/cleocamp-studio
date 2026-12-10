@@ -1822,7 +1822,7 @@ export const TOOLS: Record<string, Tool> = {
           contactName: str('Who you deal with'),
           contactInfo: str('Phone number, or other contact notes — not an email, use the email field for that'),
           email: str('A real email for this contact — what send_purchase_order sends to. Never guessed or parsed from a phone number.'),
-          ccEmails: str('Standing extra recipients on every PO sent to this vendor, comma-separated — a production manager, a second contact. Cleo and Brandon are always included regardless.'),
+          ccEmails: str('Standing extra recipients on every PO sent to this vendor, comma-separated — a production manager, a second contact. Cleo, Brandon and Jane are always included regardless: never add them here.'),
           address: str('Street address'),
           orderMethod: str('How orders are placed'),
           paymentTerms: str('e.g. COD, Net 30'),
@@ -3620,6 +3620,7 @@ export const TOOLS: Record<string, Tool> = {
         'Email a purchase order as a real PDF attachment. A vendor has no login for this app, ' +
         'so a link to it is a dead end for them. Brandon, 4 Sept 2026: "when we say send it, ' +
         'it sends via email to the contact person and cc\'s Cleo and Brandon" — that is ' +
+        '(and Jane since 10 Dec 2026: "Jane should be cc\'d on all POs as well"; never add her to a vendor\'s ccEmails for it) ' +
         'exactly what this does, always, not something to ask about each time. Also cc\'s ' +
         'anyone in that vendor\'s ccEmails (a production manager, say) — set once with ' +
         'update_vendor, applies to every order after — plus anyone named for this send ' +
@@ -3795,11 +3796,12 @@ export const TOOLS: Record<string, Tool> = {
       // sees every PO that goes out this door, full stop — so the internal
       // path defaults him in too, same as oneOffCc, unless he's already the
       // one it's addressed to.
+      // Jane too since 10 Dec 2026 (lib/po-cc.ts), by her record, not per vendor.
       const to = internal ? toOverride : [po.vendor.email!]
-      const alwaysCcBrandon = to.some((a) => a.toLowerCase() === 'brandon@cleocamp.com') ? [] : ['brandon@cleocamp.com']
-      const cc = internal
-        ? [...new Set([...alwaysCcBrandon, ...oneOffCc])]
-        : [...new Set(['studio@cleocamp.com', 'brandon@cleocamp.com', ...vendorCc, ...oneOffCc])]
+      const { PO_ALWAYS_CC_PEOPLE, poCc } = await import('@/lib/po-cc')
+      const alwaysPeople = await db.person.findMany({ where: { id: { in: [...PO_ALWAYS_CC_PEOPLE] } }, select: { id: true, email: true } })
+      const always = PO_ALWAYS_CC_PEOPLE.map((id) => alwaysPeople.find((p) => p.id === id)?.email ?? (id === 'per_brandon' ? 'brandon@cleocamp.com' : null))
+      const cc = poCc({ internal, to, always, vendorCc, oneOff: oneOffCc })
       const { sendEmail } = await import('@/lib/email')
       const res = await sendEmail({
         to, cc,

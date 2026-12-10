@@ -1122,6 +1122,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/shopify-listing.ts`, `lib/shopify-listing-edit.ts`, `lib/integrations/shopify-sync.ts` (`sizesRenamed`, `variantsGone`, `syncProblems`), `lib/mouse/tools.ts`, `lib/mouse/tool-kinds.ts`, `lib/mouse/route.ts` (listing questions go to the stronger model), `lib/mouse/prompt.ts`, `lib/size-rename.ts`, `tests/shopify-listing.test.ts`, `tests/tool-kinds.test.ts`.
 - **Needs:** Shopify, with `write_products`; publishing also needs `write_publications`.
 
+### People copied on every purchase order, set once
+- **Problem:** the only people copied on every PO were written into the send code, and anyone else had to be added to each vendor's standing cc list. Adding a third person meant editing every vendor by hand, and a vendor set up later left them off.
+- **Change:** `PO_ALWAYS_CC_PEOPLE` lists the people copied on every PO by their person record, so their address comes from the record. `poCc` builds the cc list: the company inbox, those people, the vendor's own list and any one-off cc for a real send; only those people and one-off cc for a copy sent internally. Nobody is copied on a message already addressed to them, and every address appears once. A person with no address on file is skipped.
+- **Files:** `lib/po-cc.ts` (`PO_ALWAYS_CC_PEOPLE`, `poCc`), `lib/mouse/tools.ts` (`send_purchase_order`), `tests/po-cc.test.ts`.
+- **Needs:** email.
+
 ---
 
 ## Setup notes for a new install

@@ -501,6 +501,11 @@ export const WHATS_NEW: Update[] = [
     title: 'Mouse edits Shopify listings herself',
     text: 'Mouse can now change a listing on Shopify herself: prices, size names (like S, M, L to S/M and L/XL), deleting a size at 0 stock, charging tax and the product category, shipping weight, which sales channels it is on, and draft or active. The app\'s own sizes follow. She asks you first before deleting a size or taking anything off sale.',
   },
+  {
+    on: '2026-12-10', path: '/purchase-orders',
+    title: 'Jane can issue POs',
+    text: "Jane can issue purchase orders herself: her yes is enough for Mouse to send one, no waiting on Brandon. She is also copied on every PO automatically, like Brandon and Cleo, including for vendors added later.",
+  },
 ]
 
 /**
