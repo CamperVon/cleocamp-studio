@@ -1110,6 +1110,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/mouse/team-mail.ts` (`ccLineFromHeaders`, `addressesIn`, `onlyCopied`, `mailHeading`, `inboundFacts` now returns the To and Cc lines), `lib/mouse/nightly-pass.ts` (`RULES`, per-pass headers cache), `tests/team-mail.test.ts`.
 - **Needs:** email (inbound, Resend's raw message for the headers).
 
+### Change announcements in the daily brief are short titles with a page for the detail
+- **Problem:** every change shipped to the app was announced once in the morning brief by its full write-up. After a busy day that meant a dozen paragraphs at the bottom of the email, and the `<details>` fold meant to hide them opens by itself in Gmail.
+- **Change:** each entry in `WHATS_NEW` now carries a `title` (a few words) beside its `text`. The brief lists only the titles, one per row, each linking to its anchor on a new What's new page (`/whats-new`), which shows every update in full, by day, the last month open and older months folded. An update counts as announced when an earlier edition carried its full text (older editions) or its anchor link (`updateAnchor`), so nothing repeats across the switch. Tests hold titles to eight words and anchors unique.
+- **Files:** `lib/whats-new.ts` (`Update.title`, `unannounced`, `updateAnchor`, `byDay`), `lib/mouse/daily-cheese.ts` (`newLines`, `render`), `app/(main)/whats-new/page.tsx`, `app/ui/nav-bar.tsx`, `tests/daily-cheese-links.test.ts`, `tests/daily-cheese-layout.test.ts`.
+- **Needs:** email.
+
 ---
 
 ## Setup notes for a new install

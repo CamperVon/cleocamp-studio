@@ -3,6 +3,7 @@ import { laMidnight } from '@/lib/dates'
 import { quoteOfTheDay } from '@/lib/quotes'
 import { URGENT_WINDOW_DAYS } from '@/lib/production-view'
 import { coversPo, sameDayRepeats, type ListLine } from '@/lib/mouse/dupes'
+import { updateAnchor } from '@/lib/whats-new'
 
 /**
  * The Daily Cheese — Cleo, 17 Sept 2026, after workshopping it turn by turn:
@@ -51,14 +52,15 @@ export type Item = {
 
 /**
  * The "New" block at the top of an edition: changes to the app no earlier
- * edition announced (lib/whats-new.ts), then what came in from Shopify since
+ * edition announced (lib/whats-new.ts), each as its few-word title linking
+ * to its full write-up on the What's new page, then what came in from Shopify since
  * the last edition went out (lib/shopify-catchup.ts). Brandon, 8 Oct 2026:
  * "alert the team of this (and all new updates continually) in the daily
  * cheese". Fixed sentences, like everything here. Pure.
  */
-export function newLines(app: Array<{ text: string; path?: string }>, fromShopify: string[]): Array<{ text: string; href?: string }> {
+export function newLines(app: Array<{ on: string; title: string }>, fromShopify: string[]): Array<{ text: string; href?: string }> {
   return [
-    ...app.map((u) => ({ text: u.text, ...(u.path ? { href: `${APP}${u.path}` } : {}) })),
+    ...app.map((u) => ({ text: u.title, href: `${APP}/whats-new#${updateAnchor(u)}` })),
     ...fromShopify.map((t) => ({ text: `From Shopify: ${t}`, href: `${APP}/products` })),
   ]
 }
@@ -612,8 +614,8 @@ export function render(e: Edition): { subject: string; text: string; html: strin
       ...g.items.map((i) => `- ${brief(i)} — ${when(i)}`), '']), ''] : []),
     ...(e.stale.length ? [staleHead, ...picked.shown.map((s) => `- ${s.why}: ${cap(s.text)} (${s.age} old)`), `${staleRest} ${APP}/#still-needed`, ''] : []),
     ...(e.tidy.length ? ['Tidy-up when you have a minute:', ...e.tidy.map((t) => `- ${t.text}`), ''] : []),
-    // Each update in full: lib/whats-new.ts announces a line once by finding it in an earlier edition's text.
-    ...(e.news.length ? ['New in the app:', ...e.news.map((n) => `- ${n.text}${n.href ? `\n  ${n.href}` : ''}`), ''] : []),
+    // Each update's link carries its anchor: lib/whats-new.ts announces a line once by finding it in an earlier edition's text.
+    ...(e.news.length ? [`New in the app (${e.news.length}):`, ...e.news.map((n) => `- ${n.text}${n.href ? `\n  ${n.href}` : ''}`), `What each one does: ${APP}/whats-new`, ''] : []),
     '— Studio Mouse',
   ].join('\n').replace(/\n{3,}/g, '\n\n')
 
@@ -647,7 +649,6 @@ export function render(e: Edition): { subject: string; text: string; html: strin
       <summary style="cursor:pointer;font-size:14px;font-weight:700;color:#3A342A;padding:10px 0;">${escapeHtml(summary)}</summary>
       ${body}
     </details>`
-  const grp = (inner: string) => `<p style="font-size:13px;line-height:1.5;color:#3A342A;margin:0 0 10px;">${inner}</p>`
   const sub = (t: string) => `<div style="font-size:12px;font-weight:700;color:#726B5E;margin:10px 0 2px;">${escapeHtml(t)}</div>`
   // One thing per row, what to open on the left, how late or how old on the
   // right (Brandon, 9 Dec 2026: the run-together links could not be read).
@@ -690,9 +691,11 @@ export function render(e: Edition): { subject: string; text: string; html: strin
       <div style="font-size:14px;font-weight:700;color:#3A342A;margin:0 0 4px;">Tidy-up when you have a minute</div>
       ${rows(e.tidy.map((t) => ({ text: cap(t.text), href: t.href })))}
     </div>` : ''}
-    ${e.news.length === 1
-      ? `<p style="font-size:13px;color:#5d554a;line-height:1.5;margin:8px 0 0;"><b>New in the app:</b> ${e.news[0].href ? `<a href="${attr(e.news[0].href)}" style="color:#5d554a;">${escapeHtml(e.news[0].text)}</a>` : escapeHtml(e.news[0].text)}</p>`
-      : e.news.length ? fold(`New in the app (${e.news.length})`, e.news.map((n) => grp(n.href ? `<a href="${attr(n.href)}" style="color:#3A342A;">${escapeHtml(n.text)}</a>` : escapeHtml(n.text))).join(''), false) : ''}
+    ${e.news.length ? `<div style="border-top:1px solid #EDE8DB;margin-top:16px;padding-top:12px;">
+      <div style="font-size:14px;font-weight:700;color:#3A342A;margin:0 0 4px;">New in the app (${e.news.length})</div>
+      ${rows(e.news.map((n) => ({ text: n.text, href: n.href })))}
+      <a href="${APP}/whats-new" style="display:inline-block;margin-top:10px;font-size:13px;font-weight:700;color:#3A342A;text-decoration:underline;text-decoration-color:#D9CFC0;">What each one does &rarr;</a>
+    </div>` : ''}
     <div style="margin-top:18px;padding-top:12px;border-top:1px solid #EDE8DB;font-size:13px;color:#8F887A;">Studio Mouse</div>
    </div>
   </div>

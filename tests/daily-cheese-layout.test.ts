@@ -105,7 +105,7 @@ test('a PO coming due and the to-do to collect it are one delivery', () => {
   assert.deepEqual([...drop], [1])
 })
 
-test('the email: headline first, three numbered, the rest folded, every app update in full', () => {
+test('the email: headline first, three numbered, the rest folded, app updates as titles', () => {
   const a = arrange(friday(), today)
   const news = [{ text: 'Support replies now know what is final sale.', href: 'https://admin.cleocamp.com/support' }, { text: 'Refunds within 10 days.' }]
   const r = render({
@@ -125,7 +125,7 @@ test('the email: headline first, three numbered, the rest folded, every app upda
   assert.ok(!/still a draft/.test(r.text))
   // lib/whats-new.ts finds each update in an earlier edition's text to announce it once.
   for (const n of news) assert.ok(r.text.includes(n.text))
-  assert.equal((r.html.match(/<details/g) ?? []).length, 2)
+  assert.equal((r.html.match(/<details/g) ?? []).length, 1, 'only Later folds; New in the app is short titles, since Gmail shows a fold open')
   assert.ok(!/<script/i.test(r.html))
   assert.match(r.html, /1 old to-do to keep or close/)
   assert.match(r.html, /Go through it on Home/)

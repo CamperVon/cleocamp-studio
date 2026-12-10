@@ -61,6 +61,7 @@ const OCCASIONAL: Item[] = [
   { href: '/support', label: 'Support' },
   { href: '/cookie-jar', label: 'The Cookie Jar' },
   { href: '/vendors', label: 'Vendors' },
+  { href: '/whats-new', label: "What's New" },
   { href: '/wholesale', label: 'Wholesale' },
 ].sort((a, b) => a.label.localeCompare(b.label))
 
