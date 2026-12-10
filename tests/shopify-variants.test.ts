@@ -29,6 +29,11 @@ test('the Shopify input copies price, stock policy, customs and weight, at 0 in 
   assert.deepEqual(input.inventoryItem.measurement, { weight: { value: 6, unit: 'OUNCES' } })
 })
 
+test('a new variant always charges tax, even copied from one that does not', () => {
+  const [m] = planNewVariants(['Color', 'Size'], [{ ...cosmo[3], taxable: false }], ['Red Stripe'], ['5']).make
+  assert.equal(variantInput(m, 'L').taxable, true)
+})
+
 test('a product with a third option, or nothing to copy, is refused rather than guessed', () => {
   assert.ok(planNewVariants(['Color', 'Material', 'Size'], cosmo, ['Red Stripe'], ['5']).problems.length)
   assert.ok(planNewVariants(['Color', 'Size'], [], ['Red Stripe'], ['5']).problems.length)

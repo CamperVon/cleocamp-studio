@@ -124,7 +124,9 @@ export function variantInput(m: NewVariantPlan['make'][number], locationId: stri
     price: m.like.price,
     ...(m.like.compareAtPrice ? { compareAtPrice: m.like.compareAtPrice } : {}),
     inventoryPolicy: opts.soldOut ? 'DENY' : m.like.inventoryPolicy,
-    taxable: m.like.taxable,
+    // Always charged tax, whatever the sibling says (Brandon, 10 Dec 2026:
+    // "those should always be on for all products").
+    taxable: true,
     inventoryItem: {
       tracked: ii.tracked,
       requiresShipping: ii.requiresShipping,
