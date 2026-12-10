@@ -1128,6 +1128,18 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/po-cc.ts` (`PO_ALWAYS_CC_PEOPLE`, `poCc`), `lib/mouse/tools.ts` (`send_purchase_order`), `tests/po-cc.test.ts`.
 - **Needs:** email.
 
+### The assistant opens a to-do in full
+- **Problem:** the assistant's context lists to-dos and questions by title only, and its record reader opened products, vendors, orders and the like but not to-dos. A list kept in a to-do's detail, such as customers waiting for a restock, could not be read, so "how many are waiting?" went unanswered.
+- **Change:** `open_record` takes a to-do or question id and returns `todoRecord`: its title, full detail, due date, whether it is urgent, open or closed (with when and why), who it is for and who raised it, and the record it is about.
+- **Files:** `lib/mouse/records.ts` (`todoRecord`, `openRecord`), `lib/mouse/tools.ts` (`open_record` description), `tests/todo-record.test.ts`.
+- **Needs:** nothing.
+
+### Shopify listings readable without the sales-channels permission
+- **Problem:** reading a Shopify listing also asked for its sales channels, which needs a separate permission (read_publications). Without it the whole read failed, so the assistant could not check sizes, prices or stock on a listing either.
+- **Change:** if Shopify refuses the channels alone, `fetchListing` reads the listing again without them (`LISTING_NO_CHANNELS`) and marks the channels unknown, saying which permission is missing. Publishing and unpublishing stop with that message rather than guessing what channels exist.
+- **Files:** `lib/shopify-listing.ts` (`fetchListing`, `LISTING_NO_CHANNELS`, `describeListing`), `lib/shopify-listing-edit.ts`, `tests/shopify-listing.test.ts`.
+- **Needs:** Shopify.
+
 ---
 
 ## Setup notes for a new install

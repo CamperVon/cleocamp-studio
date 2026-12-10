@@ -7532,7 +7532,8 @@ export const TOOLS: Record<string, Tool> = {
       name: 'open_record',
       description:
         'Read one record and EVERY current note on it, in full: a product, component, vendor, purchase ' +
-        'order, production run, wholesale account, or a note subject from your notes index. Give its ' +
+        'order, production run, wholesale account, a to-do or question (by its id: your context shows ' +
+        'only their titles, so open one to read its detail, a wait list say), or a note subject from your notes index. Give its ' +
         'id from your context, a PO number ("PO 2391"), or its exact full name; "general" returns the ' +
         'notes with no subject. Read-only. Use it before answering about, or changing, a record whose ' +
         'notes your context lists by subject rather than in full. A name that more than one record ' +

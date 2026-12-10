@@ -43,6 +43,8 @@ export type Listing = {
   options: ListingOption[]
   variants: ListingVariant[]
   channels: Channel[]
+  /** Set when Shopify would not show the sales channels (the app lacks read_publications): everything else was read. */
+  channelsUnknown?: string
 }
 
 const isSize = (name: string) => /size/i.test(name)
@@ -175,9 +177,30 @@ type RawListing = {
   publications: { nodes: Array<{ id: string; catalog: { title: string } | null }> }
 }
 
-/** One Shopify listing, as it stands now, with every sales channel and whether it is on it. */
+/** The listing without its sales channels, for an app not yet allowed to read them. */
+export const LISTING_NO_CHANNELS = LISTING
+  .replace(/\n\s*resourcePublicationsV2\([^\n]*\n/, '\n')
+  .replace(/\n\s*publications\(first: 30\)[^\n]*\n/, '\n')
+
+/**
+ * One Shopify listing, as it stands now, with every sales channel and whether
+ * it is on it. If Shopify refuses the channels alone (no read_publications,
+ * 10 Dec 2026), the rest is still read and the channels are marked unknown:
+ * until then one missing permission made the whole listing unreadable, and
+ * Mouse could not check the Shadow Sweater's sizes after they were renamed.
+ */
 export async function fetchListing(shopifyProductId: string): Promise<Listing | null> {
-  const d = await shopifyGraphQL<RawListing>(LISTING, { id: productGid(shopifyProductId) })
+  let d: RawListing
+  try {
+    d = await shopifyGraphQL<RawListing>(LISTING, { id: productGid(shopifyProductId) })
+  } catch (e) {
+    const say = deniedSay(e instanceof Error ? e.message : String(e))
+    if (!say || !/publication/i.test(String(e instanceof Error ? e.message : e))) throw e
+    const bare = await shopifyGraphQL<{ product: (Omit<Listing, 'variants' | 'channels'> & { variants: { nodes: ListingVariant[] } }) | null }>(LISTING_NO_CHANNELS, { id: productGid(shopifyProductId) })
+    if (!bare.product) return null
+    const { variants, ...rest } = bare.product
+    return { ...rest, variants: variants.nodes, channels: [], channelsUnknown: say }
+  }
   if (!d.product) return null
   const on = new Set(d.product.resourcePublicationsV2.nodes.filter((n) => n.isPublished).map((n) => n.publication.id))
   const { variants, resourcePublicationsV2: _r, ...rest } = d.product
@@ -194,7 +217,7 @@ export function describeListing(l: Listing) {
   return {
     shopifyProductId: numericId(l.id), title: l.title, handle: l.handle, status: l.status,
     category: l.category?.fullName ?? null,
-    channels: l.channels.map((c) => `${c.name}: ${c.published ? 'on' : 'off'}`),
+    channels: l.channelsUnknown ? `unknown: ${l.channelsUnknown}` : l.channels.map((c) => `${c.name}: ${c.published ? 'on' : 'off'}`),
     options: l.options.map((o) => `${o.name}: ${o.optionValues.map((v) => v.name).join(', ')}`),
     variants: l.variants.map((v) => ({
       title: v.title, price: v.price, ...(v.compareAtPrice ? { compareAt: v.compareAtPrice } : {}),

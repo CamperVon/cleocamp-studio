@@ -99,3 +99,12 @@ test('the nightly sync mirrors a size renamed in Shopify only where it is one cl
   assert.equal(r.has('tee'), false)
   assert.equal(r.has('odd'), false)
 })
+
+import { LISTING_NO_CHANNELS, describeListing as describeL } from '../lib/shopify-listing'
+test('without read_publications a listing is still read, its channels marked unknown', () => {
+  assert.ok(!/publication/i.test(LISTING_NO_CHANNELS), 'the fallback asks for no channels')
+  assert.match(LISTING_NO_CHANNELS, /variants\(first: 100\)/)
+  assert.match(LISTING_NO_CHANNELS, /^query\(\$id: ID!\) \{[\s\S]*\}\s*$/)
+  const d = describeL({ id: 'gid://shopify/Product/1', title: 'Shadow Sweater', handle: 'shadow', status: 'ACTIVE', category: null, options: [], variants: [], channels: [], channelsUnknown: 'Shopify refused: no read_publications.' })
+  assert.equal(d.channels, 'unknown: Shopify refused: no read_publications.')
+})

@@ -138,6 +138,31 @@ async function detailFor(r: RecordRef): Promise<Record<string, unknown>> {
  * An ambiguous or unknown reference returns what it could be, and nothing is
  * chosen for the caller.
  */
+/** A to-do or question as open_record returns it: everything on it, in full. Pure. */
+export function todoRecord(item: {
+  id: string; kind: string; title: string; detail: string | null; dueDate: Date | null; urgent: boolean
+  resolved: boolean; resolvedAt: Date | null; resolutionNote: string | null; entityType: string; entityId: string | null
+  createdAt: Date; assignedTo: { name: string } | null; createdBy: { name: string } | null
+}): Record<string, unknown> {
+  const day = (d: Date) => d.toLocaleDateString('en-US', { timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric', year: 'numeric' })
+  return {
+    found: true,
+    record: { kind: item.kind === 'QUESTION' ? 'question' : item.kind === 'GAP' ? "couldn't-do flag" : 'to-do', id: item.id, name: item.title },
+    detail: {
+      title: item.title,
+      detail: item.detail ?? '(no detail written)',
+      ...(item.dueDate ? { due: day(item.dueDate) } : {}),
+      ...(item.urgent ? { urgent: true } : {}),
+      status: item.resolved ? `closed${item.resolvedAt ? ` ${day(item.resolvedAt)}` : ''}${item.resolutionNote ? `: ${item.resolutionNote}` : ''}` : 'open',
+      ...(item.assignedTo ? { for: item.assignedTo.name } : {}),
+      ...(item.createdBy ? { raisedBy: item.createdBy.name } : {}),
+      raised: day(item.createdAt),
+      ...(item.entityId ? { about: `${item.entityType.toLowerCase().replace(/_/g, ' ')} ${item.entityId}` } : {}),
+    },
+    notesNote: 'A to-do or question: its detail above is everything written on it. Count or list what it holds from that text, never from its title.',
+  }
+}
+
 export async function openRecord(ref: string, opts: { catalogue?: boolean } = {}): Promise<Record<string, unknown>> {
   const want = String(ref ?? '').trim()
   if (!want) return { found: false, reason: 'Say which record: a PO number, an id from your context, or its exact name.' }
@@ -147,6 +172,16 @@ export async function openRecord(ref: string, opts: { catalogue?: boolean } = {}
       latestCounts(),
     ])
     return { found: true, record: { kind: 'general notes' }, notes: notes.map((n) => noteLine(n, latest)) }
+  }
+  // A to-do or question by its id (10 Dec 2026): context lists them by title
+  // only, so a wait list kept in one's detail could not be read, and Mouse
+  // could not tell Brandon how many were waiting for the Silver Cleo Bag.
+  if (/^c[a-z0-9]{20,30}$/.test(want)) {
+    const item = await db.actionItem.findUnique({
+      where: { id: want },
+      select: { id: true, kind: true, title: true, detail: true, dueDate: true, urgent: true, resolved: true, resolvedAt: true, resolutionNote: true, entityType: true, entityId: true, createdAt: true, assignedTo: { select: { name: true } }, createdBy: { select: { name: true } } },
+    })
+    if (item) return todoRecord(item)
   }
   const r = resolveRecord(want, await recordDirectory())
   if (r.status === 'none') return { found: false, reason: `Nothing is named exactly "${want}". Use the id shown in your context, or the exact name; query_status can search events and sales.` }

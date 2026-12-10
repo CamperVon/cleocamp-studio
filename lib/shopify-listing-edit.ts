@@ -147,6 +147,7 @@ async function act(action: ListingAction, listingId: string, i: In, o: { fromEma
     case 'publish':
     case 'unpublish': {
       const on = action === 'publish'
+      if (l.channelsUnknown) return { applied: false, error: l.channelsUnknown }
       const names = list(i.channels)
       const { matched, problems } = names.length ? matchChannels(l.channels, names) : { matched: on ? l.channels : [], problems: on ? [] : ['Name the channels to take it off.'] }
       if (problems.length) return { applied: false, error: problems.join(' ') }
@@ -170,7 +171,7 @@ async function act(action: ListingAction, listingId: string, i: In, o: { fromEma
       }
       const err = await updateProduct(listingId, { status })
       if (err) return { applied: false, error: `Shopify refused: ${err}.` }
-      const off = l.channels.filter((c) => !c.published).map((c) => c.name)
+      const off = l.channelsUnknown ? [] : l.channels.filter((c) => !c.published).map((c) => c.name)
       return after(`${l.title} is now ${status.toLowerCase()} on Shopify.` + (status === 'ACTIVE' && off.length ? ` It is not on ${off.join(', ')}; active alone does not put it on a channel, so publish it there if it should sell.` : ''))
     }
   }

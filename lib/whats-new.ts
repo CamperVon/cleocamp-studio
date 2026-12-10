@@ -506,6 +506,11 @@ export const WHATS_NEW: Update[] = [
     title: 'Jane can issue POs',
     text: "Jane can issue purchase orders herself: her yes is enough for Mouse to send one, no waiting on Brandon. She is also copied on every PO automatically, like Brandon and Cleo, including for vendors added later.",
   },
+  {
+    on: '2026-12-10', path: '/items',
+    title: 'Mouse reads a to-do in full',
+    text: 'Mouse can now open any to-do and read everything written on it, so she can answer "how many are on the Silver Cleo Bag wait list?" from the list itself.',
+  },
 ]
 
 /**
