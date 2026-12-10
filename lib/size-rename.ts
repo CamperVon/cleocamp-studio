@@ -31,7 +31,7 @@ export function variantRemovalProblem(v: {
   onHandQty: number | null
   counts: { events: number; poLines: number; runLines: number; snapshots: number; stylistStock: number }
 }): string | null {
-  if (v.shopifyVariantId) return `${v.label} is on Shopify; remove it there and sync.`
+  if (v.shopifyVariantId) return `${v.label} is on Shopify; delete it with edit_shopify_listing (delete_variants), which removes it here too.`
   if (v.onHandQty) return `${v.label} has ${v.onHandQty} in stock.`
   const used = Object.entries(v.counts).filter(([, n]) => n > 0).map(([k]) => ({ events: 'stock entries', poLines: 'purchase order lines', runLines: 'production run lines', snapshots: 'sales snapshots', stylistStock: 'stylist pulls' } as Record<string, string>)[k])
   if (used.length) return `${v.label} has ${used.join(', ')} pointing at it.`

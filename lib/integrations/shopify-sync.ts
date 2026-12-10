@@ -45,6 +45,12 @@ export type ShopifySyncResult = {
   unitsSold: number
   onHandCounted: number
   onHandTotal: number
+  /** Sizes renamed here because Shopify's now read differently ("Shadow Sweater: S → S/M"). */
+  sizesRenamed: string[]
+  /** Variants Shopify no longer has: removed here, or unlinked and kept for their history. */
+  variantsGone: string[]
+  /** Gone from Shopify but still holding stock here, or a rename that would clash: left for a person. */
+  syncProblems: string[]
 }
 
 /**
@@ -90,6 +96,10 @@ export async function syncShopify(db: PrismaClient, sinceISO: string): Promise<S
   // like the product wins; otherwise the first with any words.
   const descriptions = new Map<string, { text: string; exact: boolean }>()
   const productNames = new Map((await db.product.findMany({ select: { id: true, name: true } })).map((p) => [p.id, p.name.trim().toLowerCase()]))
+  // Size names as Shopify has them, against the app's, so a size renamed in
+  // Shopify (by hand or by Mouse) is renamed here too (10 Dec 2026).
+  const sizePairs: Array<{ productId: string; appSize: string | null; shopifySize: string | null; shopifyVariantId: string }> = []
+  const { readOptions } = await import('@/lib/shopify-import')
 
   for (const v of variants) {
     const existing = await db.productVariant.findFirst({
@@ -139,6 +149,7 @@ export async function syncShopify(db: PrismaClient, sinceISO: string): Promise<S
       await update
     }
     variantsUpdated++
+    sizePairs.push({ productId: existing.productId, appSize: existing.size, shopifySize: readOptions(v.selectedOptions).size, shopifyVariantId: existing.shopifyVariantId! })
     const text = shopifyText(v.product.description)
     const exact = v.product.title.trim().toLowerCase() === productNames.get(existing.productId)
     const had = descriptions.get(existing.productId)
@@ -149,6 +160,34 @@ export async function syncShopify(db: PrismaClient, sinceISO: string): Promise<S
     const now = await db.product.findMany({ where: { id: { in: [...descriptions.keys()] } }, select: { id: true, shopifyDescription: true } })
     const changed = now.filter((p) => p.shopifyDescription !== descriptions.get(p.id)!.text)
     if (changed.length) await db.$transaction(changed.map((p) => db.product.update({ where: { id: p.id }, data: { shopifyDescription: descriptions.get(p.id)!.text } })))
+  }
+
+  // ── sizes renamed and variants deleted in Shopify ───────────
+  // Until 10 Dec 2026 the sync left both alone: a size renamed in Shopify
+  // kept its old name here, and a variant deleted there stayed linked to an
+  // id that no longer exists (the Shadow Sweater's S / M / L becoming S/M and
+  // L/XL). lib/shopify-listing.ts does the work, the same as when Mouse makes
+  // the change herself.
+  const sizesRenamed: string[] = []
+  const variantsGone: string[] = []
+  const syncProblems: string[] = []
+  const listing = await import('@/lib/shopify-listing')
+  for (const [productId, renames] of listing.syncRenames(sizePairs)) {
+    const ids = sizePairs.filter((p) => p.productId === productId && renames.some((r) => r.from === p.appSize)).map((p) => p.shopifyVariantId)
+    const r = await listing.renameSizesInApp(ids, renames)
+    if (r.renamed) sizesRenamed.push(`${productNames.get(productId) ?? productId}: ${renames.map((x) => `${x.from} → ${x.to}`).join(', ')}`)
+    syncProblems.push(...r.problems)
+  }
+  const inShopify = new Set(variants.map((v) => v.id.split('/').pop()!))
+  const linked = await db.productVariant.findMany({ where: { shopifyVariantId: { not: null } }, select: { shopifyVariantId: true } })
+  const gone = linked.map((v) => v.shopifyVariantId!).filter((id) => !inShopify.has(id))
+  // A short or failed read of Shopify must never unlink half the catalogue.
+  if (gone.length && variants.length && gone.length <= Math.max(10, linked.length * 0.1)) {
+    const r = await listing.retireGoneVariants(gone, { atZero: false, note: 'Shopify sync: the variant was deleted in Shopify.' })
+    variantsGone.push(...r.removed.map((x) => `${x} (removed)`), ...r.unlinked.map((x) => `${x} (kept for its history, unlinked)`))
+    if (r.heldBack.length) syncProblems.push(`Deleted in Shopify but still holding stock here: ${r.heldBack.join(', ')}. Move or count that stock.`)
+  } else if (gone.length) {
+    syncProblems.push(`${gone.length} linked variants were not in Shopify's list; left alone in case the read was short.`)
   }
 
   // ── sales history ───────────────────────────────────────────
@@ -202,5 +241,6 @@ export async function syncShopify(db: PrismaClient, sinceISO: string): Promise<S
     location, variantsUpdated, variantsUnknown, unknownListings: [...unknownListings.values()],
     salesWritten, salesSkipped, unitsSold,
     onHandCounted, onHandTotal,
+    sizesRenamed, variantsGone, syncProblems,
   }
 }

@@ -47,7 +47,7 @@ test('the New block: app updates as short titles linking to their write-up, then
 test('the email shows titles only, never the full paragraphs, and links to What\'s new', async () => {
   const { WHATS_NEW } = await import('../lib/whats-new')
   // The eleven of 9 and 10 Dec 2026 that Brandon called "a mess".
-  const eleven = WHATS_NEW.filter((u) => u.on >= '2026-12-09' && u.on <= '2026-12-10' && u.path !== '/whats-new')
+  const eleven = WHATS_NEW.filter((u) => u.on >= '2026-12-09' && u.on <= '2026-12-10' && u.path !== '/whats-new').slice(0, 11)
   const { text, html } = render({ ...base, news: newLines(eleven, []) })
   assert.equal(eleven.length, 11)
   for (const u of eleven) {

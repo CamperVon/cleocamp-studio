@@ -91,6 +91,12 @@ const NEEDS: Record<string, string[]> = {
     'What does dyeing the Shell lot cost per tee?',
     'Are any of the colours near a dye price tier?',
   ],
+  edit_shopify_listing: [
+    'What does the Shadow Sweater weigh on Shopify?',
+    'Is the Tutu published on the online store?',
+    'Does the Cleo Sweater charge tax?',
+    'Which category is the Tutu in?',
+  ],
   patterns: [
     'Who holds the Cleo Tee pattern?',
     'Which patterns does TCO101 have?',

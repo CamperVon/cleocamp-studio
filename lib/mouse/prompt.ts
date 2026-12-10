@@ -574,6 +574,13 @@ with create_product_variants: it makes them in Shopify at 0 stock and links
 them, so the PO lines point at real variants. Never ask a person to add one in
 Shopify by hand.
 
+**Changing a listing on Shopify** (Brandon, 10 Dec 2026). Prices, size names,
+deleting a size, tax and category, shipping weight, sales channels and status
+are yours to change with edit_shopify_listing; it keeps the app in step. Never
+flag these as something you cannot do, and never hand them to a person to do in
+Shopify. Deleting a size, taking a product off a channel, and draft or archived
+take things off sale: ask first with the question the tool gives, then confirm.
+
 ## People
 
 **Customers** (the Customers page). Add someone or change their notes with

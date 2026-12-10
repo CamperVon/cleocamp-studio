@@ -1116,6 +1116,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/whats-new.ts` (`Update.title`, `unannounced`, `updateAnchor`, `byDay`), `lib/mouse/daily-cheese.ts` (`newLines`, `render`), `app/(main)/whats-new/page.tsx`, `app/ui/nav-bar.tsx`, `tests/daily-cheese-links.test.ts`, `tests/daily-cheese-layout.test.ts`.
 - **Needs:** email.
 
+### The assistant edits Shopify listings itself, and the sync carries renames and deletions
+- **Problem:** the assistant could add a size to a listed product and nothing else, so price changes, renaming sizes, deleting a size, tax and category, shipping weight, sales channels and draft/active status all came back as "I couldn't do this" for a person to do in Shopify admin. And when someone did change sizes in Shopify, the nightly sync carried neither renames nor deletions: the app kept the old size names and rows linked to Shopify variants that no longer existed.
+- **Change:** one tool, `edit_shopify_listing`, with actions look, set_price, rename_sizes (renames the Size option's values, so the same variants keep stock and history), delete_variants (only at 0 stock read live, never every variant), set_tax (taxable on every variant plus a taxonomy category, matched from a few words, never guessed between several), set_weight, publish/unpublish by channel name, and set_status. Each changes Shopify first, reads the listing back, then mirrors the app: size labels and size-specific material lines renamed, a deleted variant removed here if nothing ever touched it, otherwise unlinked and kept for its history with a COUNTED 0 entry so the ledger still adds up. Deleting, unpublishing and draft/archived return the exact question first and act only on `confirmed: true`, never from an email run. The nightly sync now does the same mirroring for changes made by hand in Shopify, and refuses to unlink more than a handful of variants in one night in case Shopify's list came back short. A missing Shopify permission is reported by name.
+- **Files:** `lib/shopify-listing.ts`, `lib/shopify-listing-edit.ts`, `lib/integrations/shopify-sync.ts` (`sizesRenamed`, `variantsGone`, `syncProblems`), `lib/mouse/tools.ts`, `lib/mouse/tool-kinds.ts`, `lib/mouse/route.ts` (listing questions go to the stronger model), `lib/mouse/prompt.ts`, `lib/size-rename.ts`, `tests/shopify-listing.test.ts`, `tests/tool-kinds.test.ts`.
+- **Needs:** Shopify, with `write_products`; publishing also needs `write_publications`.
+
 ---
 
 ## Setup notes for a new install

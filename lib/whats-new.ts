@@ -496,6 +496,11 @@ export const WHATS_NEW: Update[] = [
     title: "Short titles here, full notes on What's New",
     text: "This section of the Daily Cheese now lists each change as a few words. Tap one, or \"What each one does\", to read it in full on the new What's New page (under More), which keeps every change, newest first.",
   },
+  {
+    on: '2026-12-10', path: '/products',
+    title: 'Mouse edits Shopify listings herself',
+    text: 'Mouse can now change a listing on Shopify herself: prices, size names (like S, M, L to S/M and L/XL), deleting a size at 0 stock, charging tax and the product category, shipping weight, which sales channels it is on, and draft or active. The app\'s own sizes follow. She asks you first before deleting a size or taking anything off sale.',
+  },
 ]
 
 /**

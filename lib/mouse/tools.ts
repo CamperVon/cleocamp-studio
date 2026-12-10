@@ -2413,8 +2413,8 @@ export const TOOLS: Record<string, Tool> = {
         'colourway at once. The size is a label, so renaming keeps the same variants and ' +
         'anything already pointing at them: a PO line, a production run, a count. Use it ' +
         'when someone tells you the size names, rather than making a second set of variants ' +
-        'under the new names. Only for a product not yet on Shopify — once it is listed, ' +
-        'Shopify owns the size names and they are changed there.',
+        'under the new names. Only for a product not yet on Shopify; once it is listed, ' +
+        'use edit_shopify_listing (rename_sizes), which renames them in Shopify and here.',
       input_schema: {
         type: 'object',
         properties: {
@@ -2442,10 +2442,8 @@ export const TOOLS: Record<string, Tool> = {
         return {
           renamed: 0,
           error:
-            `${product.name} is on Shopify, and Shopify holds the size names. Renaming here ` +
-            `would leave the two disagreeing about the same variant. Change it in Shopify and ` +
-            `run sync_shopify. A purchase order does not wait on this — a line can name the ` +
-            `size however the vendor needs to read it.`,
+            `${product.name} is on Shopify, and Shopify holds the size names. Rename them with ` +
+            `edit_shopify_listing (action rename_sizes): it renames them in Shopify and here together.`,
         }
       }
 
@@ -4228,6 +4226,60 @@ export const TOOLS: Record<string, Tool> = {
           'it joins the line sheet by itself if it is for sale. Wholesale price is not on Shopify: ask for it if ' +
           'it will be sold wholesale.',
       }
+    },
+  },
+
+  edit_shopify_listing: {
+    def: {
+      name: 'edit_shopify_listing',
+      description:
+        'Change a product listing on Shopify itself, and keep the app in step (Brandon, 10 Dec 2026: "Make sure ' +
+        'mouse can in future", after three "I couldn\'t do this" flags in one day). Never tell a person to make ' +
+        'one of these changes in Shopify by hand, and never flag it as something you cannot do. Actions: ' +
+        'look (the listing as it stands: sizes, prices, stock, tax, weight, category, status, channels; changes nothing); ' +
+        'set_price (price, optional compareAtPrice, null clears it; for the sizes/colours named, else every variant; ' +
+        'never work a price out yourself, set the one a person gave); ' +
+        'rename_sizes (renames [{from,to}]: the same variants keep their stock, orders and history, and the app\'s ' +
+        'size names and size-specific material lines follow); ' +
+        'delete_variants (sizes and/or colours; only at 0 stock, so move stock first with a stock entry); ' +
+        'set_tax (taxable, default true, on every variant; category: words like "sweaters" or a full category name ' +
+        'from Shopify\'s taxonomy; Brandon\'s rule: every product charges tax and has an apparel category); ' +
+        'set_weight (weight and unit lb/oz/g/kg, for the sizes/colours named, else every variant); ' +
+        'publish / unpublish (channels: "Online Store", "Point of Sale", "Shop"; publish with none named puts it on ' +
+        'all; live products sit on all three); set_status (ACTIVE, DRAFT, ARCHIVED; active alone does not publish). ' +
+        'delete_variants, unpublish and set_status to DRAFT or ARCHIVED take things off sale: the first call changes ' +
+        'nothing and gives the exact question; ask it, and call again with confirmed: true only after a yes to that. ' +
+        'To ADD a size or colour use create_product_variants. Target the listing with productId, or shopifyProductId ' +
+        'for one the app does not have (find_in_shopify) or when the product spans several listings.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string' as const, enum: ['look', 'set_price', 'rename_sizes', 'delete_variants', 'set_tax', 'set_weight', 'publish', 'unpublish', 'set_status'] },
+          productId: str('The app product'),
+          shopifyProductId: str('The Shopify listing id, instead of or as well as productId'),
+          sizes: { type: 'array' as const, items: { type: 'string' as const }, description: 'Only these sizes. Omit for every size.' },
+          colours: { type: 'array' as const, items: { type: 'string' as const }, description: 'Only these colours. Omit for every colour.' },
+          price: str('set_price: dollars, e.g. "328"'),
+          compareAtPrice: { type: ['string', 'null'], description: 'set_price: the struck-through price; null clears it. Omit to leave it.' },
+          renames: {
+            type: 'array' as const,
+            items: { type: 'object' as const, properties: { from: str('Size as it reads now'), to: str('What it should read') }, required: ['from', 'to'] },
+          },
+          taxable: { type: 'boolean' as const, description: 'set_tax: charge tax (default true)' },
+          category: str('set_tax: product category, e.g. "Sweaters" or "Apparel & Accessories > Clothing > Clothing Tops > Sweaters"'),
+          weight: num('set_weight: shipping weight'),
+          unit: str('set_weight: lb, oz, g or kg'),
+          channels: { type: 'array' as const, items: { type: 'string' as const }, description: 'publish/unpublish: Online Store, Point of Sale, Shop' },
+          status: str('set_status: ACTIVE, DRAFT or ARCHIVED'),
+          confirmed: { type: 'boolean' as const, description: 'Only after a person said yes to the exact question the first call gave.' },
+        },
+        required: ['action'],
+      },
+    },
+    run: async (i) => {
+      const { runListingEdit } = await import('@/lib/shopify-listing-edit')
+      const { inEmailRun } = await import('@/lib/mouse/team-mail')
+      return runListingEdit(i, { fromEmail: inEmailRun() })
     },
   },
 
