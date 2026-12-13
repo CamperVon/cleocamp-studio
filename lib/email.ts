@@ -42,6 +42,9 @@ export async function sendEmail(opts: {
   headers?: Record<string, string>
   /** Only a person's one-off choice on Special sets this: see ROOT_DOMAIN_FROM. */
   personChoseRootFrom?: boolean
+  /** ISO time for Resend to hold the email until (lib/scheduled-email.ts).
+   *  Resend does not take attachments on a scheduled email, so they are refused here. */
+  scheduledAt?: string
 }) {
   const key = process.env.RESEND_API_KEY
   const from = opts.from ?? process.env.EMAIL_FROM
@@ -63,9 +66,14 @@ export async function sendEmail(opts: {
    * EMAIL_DRY_RUN makes that impossible from the one place every send passes
    * through, rather than from a stub each caller has to remember to install.
    */
+  if (opts.scheduledAt && opts.attachments?.length) {
+    return { sent: false, reason: 'An email with attachments cannot be scheduled; it has to go now.' }
+  }
+
   if (process.env.EMAIL_DRY_RUN) {
     console.log('[EMAIL_DRY_RUN] would send', JSON.stringify({
       from: opts.from, to: opts.to, cc: opts.cc, replyTo: opts.replyTo, subject: opts.subject, headers: opts.headers,
+      scheduledAt: opts.scheduledAt,
       attachments: opts.attachments?.map((a) => a.filename),
       text: opts.text,
       html: opts.html ? '(html body omitted from log)' : undefined,
@@ -83,7 +91,22 @@ export async function sendEmail(opts: {
     ...(opts.replyTo ? { replyTo: opts.replyTo } : {}),
     ...(opts.attachments ? { attachments: opts.attachments } : {}),
     ...(opts.headers ? { headers: opts.headers } : {}),
+    ...(opts.scheduledAt ? { scheduledAt: opts.scheduledAt } : {}),
   })
   if (res.error) return { sent: false, reason: res.error.message }
   return { sent: true, id: res.data?.id }
+}
+
+/** Stops an email Resend is still holding (sendEmail with scheduledAt). Once
+ *  it has gone, Resend refuses and the reason comes back. */
+export async function cancelScheduledEmail(resendId: string): Promise<{ canceled: boolean; reason?: string }> {
+  if (process.env.EMAIL_DRY_RUN) {
+    console.log('[EMAIL_DRY_RUN] would cancel scheduled email', resendId)
+    return { canceled: true }
+  }
+  const key = process.env.RESEND_API_KEY
+  if (!key) return { canceled: false, reason: 'email not configured' }
+  const res = await new Resend(key).emails.cancel(resendId)
+  if (res.error) return { canceled: false, reason: res.error.message }
+  return { canceled: true }
 }

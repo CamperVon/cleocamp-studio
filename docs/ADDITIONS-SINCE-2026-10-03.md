@@ -1140,6 +1140,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/shopify-listing.ts` (`fetchListing`, `LISTING_NO_CHANNELS`, `describeListing`), `lib/shopify-listing-edit.ts`, `tests/shopify-listing.test.ts`.
 - **Needs:** Shopify.
 
+### The assistant schedules an email for later
+- **Problem:** the assistant's email tool could only send at once. Asked on a Saturday to email someone on Monday morning, it could only offer to send it early or wait to be asked again on Monday.
+- **Change:** `send_email` takes `send_at`, a date and time read in the business's own time zone (never UTC), up to 29 days ahead. It drafts first as before, saying when it will go; once confirmed, Resend holds the email and sends it at that time, so nothing depends on a cron. Words like "Monday morning" are for the model to turn into a time and say back; code accepts only a full date and time and refuses the past, too far ahead, and times the clocks skip. Attachments are refused for a scheduled send. The time is recorded on the sent-mail row (no schema change), `check_sent_mail` shows held mail as "held, not sent yet", and `cancel_scheduled_email` stops one before it goes. A held email returns `scheduled: true` with no `sent` flag, so it is neither logged as a failed tool nor reported as sent.
+- **Files:** `lib/scheduled-email.ts`, `lib/email.ts` (`scheduledAt`, `cancelScheduledEmail`), `lib/mouse/tools.ts` (`send_email`, `check_sent_mail`, `cancel_scheduled_email`), `lib/mouse/tool-kinds.ts`, `lib/mouse/prompt.ts`, `tests/scheduled-email.test.ts`.
+- **Needs:** email (Resend).
+
 ---
 
 ## Setup notes for a new install

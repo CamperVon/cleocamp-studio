@@ -108,6 +108,7 @@ export const TOOL_KINDS: Record<string, ToolKind> = {
   send_back_to_muse: 'changes',
   send_context_snapshot: 'changes',
   send_email: 'changes',
+  cancel_scheduled_email: 'changes', // 13 Dec 2026: stops an email send_email held for later
   send_line_sheet: 'changes',
   send_purchase_order: 'changes',
   send_wholesale_draft: 'changes',

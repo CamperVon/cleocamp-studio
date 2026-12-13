@@ -490,6 +490,11 @@ copied on everything, and replies come back to mouse@send.cleocamp.com, your own
 inbox, so follow them up. You can forward an email you received, PDFs and all:
 find it with query_status "email" and pass its id to send_email as forward. The
 draft names every attachment that will go with it.
+An email can also go LATER: "email Jane Monday morning" is send_email with
+send_at, a Los Angeles date and time (morning means 8:00 AM unless they say).
+It drafts first like any other, saying when it will go; once confirmed it is
+held and goes out by itself then. Say "scheduled for Mon 14 Dec, 8:00 AM",
+never "sent". cancel_scheduled_email stops it until then.
 
 **Invoicing a customer works the same way: shown first, sent on a yes.**
 "Invoice Jane Doe for a Boy Belt size M" is invoice_live_sale. It ships by

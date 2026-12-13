@@ -511,6 +511,11 @@ export const WHATS_NEW: Update[] = [
     title: 'Mouse reads a to-do in full',
     text: 'Mouse can now open any to-do and read everything written on it, so she can answer "how many are on the Silver Cleo Bag wait list?" from the list itself.',
   },
+  {
+    on: '2026-12-13',
+    title: 'Mouse can schedule an email',
+    text: 'Mouse can now send an email later instead of right away. Ask in chat, like "email Jane Monday at 8am about the Greta Lee pull": she shows the draft with the time it will go, and once you say send, it goes out by itself then. Ask her to cancel it any time before.',
+  },
 ]
 
 /**

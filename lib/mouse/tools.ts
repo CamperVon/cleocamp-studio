@@ -4452,8 +4452,9 @@ export const TOOLS: Record<string, Tool> = {
         },
         orderBy: { createdAt: 'desc' },
         take: 25,
-        select: { toAddress: true, ccAddress: true, subject: true, body: true, sentBy: true, createdAt: true },
+        select: { id: true, toAddress: true, ccAddress: true, subject: true, body: true, sentBy: true, createdAt: true },
       })
+      const { scheduleState, describeSendAt } = await import('@/lib/scheduled-email')
       // The text of the newest five. Brandon, 4 Oct 2026: asked to send Jane
       // a revised list, Mouse found the morning's email here but got its
       // subject only, said it "didn't have the wording", and worked the list
@@ -4461,7 +4462,11 @@ export const TOOLS: Record<string, Tool> = {
       return {
         count: rows.length,
         sent: rows.map((r, n) => ({
+          id: r.id,
           at: r.createdAt.toISOString(),
+          ...((st) => st.scheduled
+            ? { scheduledFor: describeSendAt(st.at), status: st.status === 'waiting' ? 'held, not sent yet' : st.status === 'canceled' ? 'canceled, never sent' : 'sent at the scheduled time' }
+            : {})(scheduleState(r.sentBy)),
           to: r.toAddress,
           cc: r.ccAddress,
           subject: r.subject,
@@ -4487,7 +4492,11 @@ export const TOOLS: Record<string, Tool> = {
         'To FORWARD an email you received (a vendor invoice, a PDF someone sent), pass its id as forward: ' +
         'its text goes below your note under a "Forwarded message" header and every attachment it came with ' +
         'is attached again, PDFs included. Subject defaults to "Fwd: <its subject>". Customer mail to ' +
-        'support@ cannot be forwarded here.',
+        'support@ cannot be forwarded here. ' +
+        'To send it LATER ("email Jane Monday morning"), pass send_at as a Los Angeles date and time: the email is ' +
+        'held and goes out then by itself, up to 29 days ahead. Turn words like "Monday morning" into a time ' +
+        '(morning = 8:00 AM unless they said otherwise) and say that time in the draft. It still drafts first like ' +
+        'any send. A held email can be stopped with cancel_scheduled_email until it goes. Attachments cannot be scheduled.',
       input_schema: {
         type: 'object',
         properties: {
@@ -4496,6 +4505,7 @@ export const TOOLS: Record<string, Tool> = {
           subject: str('Subject line. When forwarding, leave out for "Fwd: <the original subject>".'),
           forward: str('The id of a received email to forward, exactly as query_status "email" listed it. Its text and all its attachments go with this message. Your body is the note above it.'),
           body: str('The message. Plain text. Professional and straight — none of your studio voice goes outside. Sign off as "— Studio Mouse", never as Cleo Camp or as a person.'),
+          send_at: str('Only to send it LATER: the Los Angeles date and time it should go out, as YYYY-MM-DD HH:MM (24-hour), e.g. "2026-12-14 08:00". Leave out to send as soon as it is confirmed.'),
           attach: {
             type: 'array' as const,
             items: { type: 'string' as const },
@@ -4538,6 +4548,15 @@ export const TOOLS: Record<string, Tool> = {
       }
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) {
         return { sent: false, reason: `"${to}" is not a valid email address. Ask for the right one rather than guessing.` }
+      }
+      // Sending later (13 Dec 2026, lib/scheduled-email.ts). Read as LA time and
+      // checked before anything else, so a bad time never reaches a draft.
+      const sched = await import('@/lib/scheduled-email')
+      let sendAt: Date | null = null
+      if (typeof i.send_at === 'string' && i.send_at.trim()) {
+        const got = sched.parseSendAt(i.send_at)
+        if ('problem' in got) return { sent: false, reason: `${got.problem} Nothing was drafted or sent.` }
+        sendAt = got.at
       }
       const extraCc = String(i.cc ?? '').split(',').map((s) => s.trim()).filter(Boolean)
       const badCc = extraCc.filter((a) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a))
@@ -4622,6 +4641,9 @@ export const TOOLS: Record<string, Tool> = {
         }
         attachFiles = got.files
       }
+      if (sendAt && (attachFiles.length || (fwd && fwd.attachmentNames.length))) {
+        return { sent: false, reason: 'An email with attachments cannot be scheduled for later. Send it now, or make a to-do to send it at the time. Nothing was drafted or sent.' }
+      }
 
       // A DRAFT UNLESS EXPLICITLY CONFIRMED. Brandon, 18 Sept 2026, having
       // written "Let me draft" in the same breath as asking for the email:
@@ -4638,8 +4660,10 @@ export const TOOLS: Record<string, Tool> = {
           body: String(i.body),
           ...(attachFiles.length ? { attached: attachFiles.map((f) => `${f.title} (${f.filename})`) } : {}),
           ...(fwd ? { forwarding: { from: fwd.row.fromAddress, subject: fwd.row.subject ?? '(no subject)', attachments: fwd.attachmentNames } } : {}),
+          ...(sendAt ? { goesOutAt: sched.describeSendAt(sendAt) } : {}),
           tellTheUser:
-            'Show this draft in full — recipient, cc, subject, body and any attachment by name — and wait to be told to ' +
+            'Show this draft in full — recipient, cc, subject, body and any attachment by name' +
+            (sendAt ? ', and when it will go out' : '') + ' — and wait to be told to ' +
             'send it. Call send_email again with confirmed: true only once a person has seen ' +
             'this exact text and said to send it.',
         }
@@ -4667,17 +4691,31 @@ export const TOOLS: Record<string, Tool> = {
         subject: String(i.subject),
         text: String(i.body),
         ...(allAttachments.length ? { attachments: allAttachments } : {}),
+        ...(sendAt ? { scheduledAt: sendAt.toISOString() } : {}),
       })
       if (!res.sent) return { sent: false, reason: res.reason }
 
-      await db.sentEmail.create({
+      const row = await db.sentEmail.create({
         data: {
           toAddress: to, ccAddress: cc.join(', '),
           subject: String(i.subject), body: String(i.body),
           resendId: (res as { id?: string }).id ?? null,
-          sentBy: fromEmail ? 'email (send_email)' : 'chat (send_email)',
+          sentBy: (fromEmail ? 'email (send_email)' : 'chat (send_email)') + (sendAt ? sched.scheduledTag(sendAt) : ''),
         },
+        select: { id: true },
       })
+      if (sendAt) {
+        // No `sent` key: sent:false would be logged as a failed tool
+        // (outcomes.ts), and sent:true would let Mouse say it went.
+        return {
+          scheduled: true,
+          goesOutAt: sched.describeSendAt(sendAt),
+          scheduledId: row.id,
+          to,
+          cc,
+          note: 'Held, not sent yet: it goes out by itself at that time. Say so plainly. cancel_scheduled_email with scheduledId stops it until then.',
+        }
+      }
       return {
         sent: true,
         to,
@@ -4686,6 +4724,38 @@ export const TOOLS: Record<string, Tool> = {
         ...(forwarded.length ? { forwardedAttachments: forwarded.map((f) => f.filename) } : {}),
         note: 'Replies come back to mouse@send.cleocamp.com, so you will read them.',
       }
+    },
+  },
+
+  /** Stops a held email before it goes (13 Dec 2026, lib/scheduled-email.ts). */
+  cancel_scheduled_email: {
+    def: {
+      name: 'cancel_scheduled_email',
+      description:
+        'Stop an email that send_email scheduled for later, before it goes out. Only when a person in the chat ' +
+        'asks. Find it with check_sent_mail (held emails say "held, not sent yet") and pass its id. ' +
+        'Once canceled it cannot be revived; send a new one with send_email if a different time is wanted.',
+      input_schema: {
+        type: 'object',
+        properties: { id: str('The id of the held email, as check_sent_mail or send_email (scheduledId) gave it.') },
+        required: ['id'],
+      },
+    },
+    run: async (i) => {
+      const id = String(i.id ?? '').trim()
+      const row = id ? await db.sentEmail.findUnique({ where: { id }, select: { id: true, sentBy: true, resendId: true, subject: true, toAddress: true } }) : null
+      if (!row) return { ok: false, canceled: false, reason: `No email with id "${id}". Look it up with check_sent_mail.` }
+      const { scheduleState, describeSendAt, CANCELED_TAG } = await import('@/lib/scheduled-email')
+      const st = scheduleState(row.sentBy)
+      if (!st.scheduled) return { ok: false, canceled: false, reason: 'That email was sent straight away, not scheduled, so there is nothing to stop.' }
+      if (st.status === 'canceled') return { canceled: true, already: true, note: 'It was already canceled.' }
+      if (st.status === 'sent') return { ok: false, canceled: false, reason: `It already went out at ${describeSendAt(st.at)}.` }
+      if (!row.resendId) return { ok: false, canceled: false, reason: 'There is no provider id on this email, so it cannot be stopped from here. Logged as a problem.' }
+      const { cancelScheduledEmail } = await import('@/lib/email')
+      const res = await cancelScheduledEmail(row.resendId)
+      if (!res.canceled) return { ok: false, canceled: false, reason: res.reason }
+      await db.sentEmail.update({ where: { id: row.id }, data: { sentBy: `${row.sentBy ?? ''}${CANCELED_TAG}` } })
+      return { canceled: true, to: row.toAddress, subject: row.subject, wasDue: describeSendAt(st.at) }
     },
   },
 
