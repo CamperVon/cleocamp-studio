@@ -521,6 +521,11 @@ export const WHATS_NEW: Update[] = [
     title: 'Mouse reads emailed invoices',
     text: 'Mouse can now open the PDF on an email in her inbox, like a supplier\'s invoice, and read the figures off it herself. When a delivery comes in against a PO she made, she logs the PO amounts straight away and then corrects them from the invoice, instead of asking you to type them in.',
   },
+  {
+    on: '2026-12-13',
+    title: 'POs say "Address for delivery"',
+    text: 'Purchase orders: the middle address block on the PO and its PDF now reads "ADDRESS FOR DELIVERY" instead of just "ADDRESS", so a vendor can tell where the goods go. Spanish and Italian POs say the same in their language.',
+  },
 ]
 
 /**

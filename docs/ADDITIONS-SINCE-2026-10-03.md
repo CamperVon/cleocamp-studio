@@ -1152,6 +1152,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/email-lookup.ts` (`openEmail`, `EmailFiles`), `lib/mouse/runner.ts` (`toolResultContent`), `lib/mouse/tools.ts` (`open_email`), `lib/mouse/prompt.ts`, `tests/email-lookup.test.ts`.
 - **Needs:** email (Resend inbound).
 
+### Purchase order delivery block labelled "Address for delivery"
+- **Problem:** the purchase order's middle address block was labelled just "ADDRESS". Vendors could not tell whose address it was or what it was for (an earlier label, "Deliver to", had been dropped because it looked wrong beside the vendor's own address).
+- **Change:** the label reads "ADDRESS FOR DELIVERY" (Spanish "DIRECCIÓN DE ENTREGA", Italian "INDIRIZZO DI CONSEGNA") on the web PO and the PDF, which share the same strings.
+- **Files:** `lib/po-strings.ts`, `app/po/[poNumber]/page.tsx` (comment).
+- **Needs:** nothing.
+
 ---
 
 ## Setup notes for a new install
