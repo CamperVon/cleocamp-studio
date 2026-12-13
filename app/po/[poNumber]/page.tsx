@@ -130,6 +130,8 @@ export default async function PurchaseOrderDoc({
           // the same address as the vendor block — a cut-and-sew order's
           // finished goods often go right back to the maker's own address,
           // and the two side by side looked like a mistake, not a fact.
+          // Brandon, 13 Dec 2026: the bare "Address" that replaced it
+          // confused vendors too, so it reads "Address for delivery".
           [t('address'), (po.deliverTo ?? '').split('\n')],
           [t('billTo'), billTo],
         ].map(([label, lines]) => (

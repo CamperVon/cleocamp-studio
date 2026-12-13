@@ -526,6 +526,11 @@ export const WHATS_NEW: Update[] = [
     title: 'Agent keys on Claude Connector',
     text: 'Claude Connector page: a new card, Agents with their own key, lets you issue a key to an outside assistant like Poke so it can read Mouse\'s records. The key shows once, to paste into that assistant\'s vault. You can revoke a key or switch an assistant off there at any time. Nothing else in the app changes.',
   },
+  {
+    on: '2026-12-13',
+    title: 'POs say "Address for delivery"',
+    text: 'Purchase orders: the middle address block on the PO and its PDF now reads "ADDRESS FOR DELIVERY" instead of just "ADDRESS", so a vendor can tell where the goods go. Spanish and Italian POs say the same in their language.',
+  },
 ]
 
 /**

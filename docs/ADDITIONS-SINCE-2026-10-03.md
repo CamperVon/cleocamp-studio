@@ -1158,6 +1158,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/core/` (`read.ts`, `entities.ts`, `schema-parse.ts`, `dictionary.generated.json`, `summaries.ts`, `auth.ts`, `http.ts`, `openapi.ts`, `mcp-tools.ts`), `app/api/v1/[[...path]]/route.ts`, `proxy.ts`, `lib/mcp/server.ts`, `lib/mcp/scrub.ts`, `lib/mcp/tools.ts`, `lib/reorder.ts` and `lib/product-cost.ts` (optional client argument), `app/(main)/connector/` (key issuing), `prisma/schema.prisma`, `prisma/migrations/20261213200000_agent_access/`, `scripts/gen-dictionary.ts`, `tests/agent-access.test.ts`, `AGENT_ACCESS.md`.
 - **Needs:** the migration run before deploy. Shopify only for live stock in `inventory_position` (falls back to the app's copy).
 
+### Purchase order delivery block labelled "Address for delivery"
+- **Problem:** the purchase order's middle address block was labelled just "ADDRESS". Vendors could not tell whose address it was or what it was for (an earlier label, "Deliver to", had been dropped because it looked wrong beside the vendor's own address).
+- **Change:** the label reads "ADDRESS FOR DELIVERY" (Spanish "DIRECCIÓN DE ENTREGA", Italian "INDIRIZZO DI CONSEGNA") on the web PO and the PDF, which share the same strings.
+- **Files:** `lib/po-strings.ts`, `app/po/[poNumber]/page.tsx` (comment).
+- **Needs:** nothing.
+
 ---
 
 ## Setup notes for a new install

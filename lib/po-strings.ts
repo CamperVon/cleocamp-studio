@@ -62,7 +62,7 @@ type Key =
 const EN: Record<Key, string> = {
   purchaseOrder: 'PURCHASE ORDER', no: 'No.', for: 'For', date: 'Date',
   expected: 'Expected', terms: 'Terms', draft: 'DRAFT — NOT SENT',
-  vendor: 'VENDOR', attn: 'Attn:', address: 'ADDRESS', billTo: 'BILL TO',
+  vendor: 'VENDOR', attn: 'Attn:', address: 'ADDRESS FOR DELIVERY', billTo: 'BILL TO',
   item: 'ITEM', qty: 'QTY', unit: 'UNIT', price: 'PRICE', amount: 'AMOUNT',
   total: 'Total', knownSubtotal: 'Known subtotal', totalUnits: 'Total units', notes: 'NOTES', style: 'Style', pattern: 'Pattern', reference: 'REFERENCE',
 }
@@ -70,7 +70,7 @@ const EN: Record<Key, string> = {
 const ES: Record<Key, string> = {
   purchaseOrder: 'ORDEN DE COMPRA', no: 'N.º', for: 'Para', date: 'Fecha',
   expected: 'Entrega prevista', terms: 'Condiciones', draft: 'BORRADOR — NO ENVIADO',
-  vendor: 'PROVEEDOR', attn: 'Atn:', address: 'DIRECCIÓN', billTo: 'FACTURAR A',
+  vendor: 'PROVEEDOR', attn: 'Atn:', address: 'DIRECCIÓN DE ENTREGA', billTo: 'FACTURAR A',
   item: 'ARTÍCULO', qty: 'CANT.', unit: 'UNIDAD', price: 'PRECIO', amount: 'IMPORTE',
   total: 'Total', knownSubtotal: 'Subtotal conocido', totalUnits: 'Unidades totales', notes: 'NOTAS', style: 'Estilo', pattern: 'Patrón', reference: 'REFERENCIA',
 }
@@ -78,7 +78,7 @@ const ES: Record<Key, string> = {
 const IT: Record<Key, string> = {
   purchaseOrder: 'ORDINE DI ACQUISTO', no: 'N.', for: 'Per', date: 'Data',
   expected: 'Consegna prevista', terms: 'Condizioni', draft: 'BOZZA — NON INVIATO',
-  vendor: 'FORNITORE', attn: 'Att.ne:', address: 'INDIRIZZO', billTo: 'FATTURARE A',
+  vendor: 'FORNITORE', attn: 'Att.ne:', address: 'INDIRIZZO DI CONSEGNA', billTo: 'FATTURARE A',
   item: 'ARTICOLO', qty: 'Q.TÀ', unit: 'UNITÀ', price: 'PREZZO', amount: 'IMPORTO',
   total: 'Totale', knownSubtotal: 'Subtotale noto', totalUnits: 'Unità totali', notes: 'NOTE', style: 'Modello', pattern: 'Cartamodello', reference: 'RIFERIMENTO',
 }
