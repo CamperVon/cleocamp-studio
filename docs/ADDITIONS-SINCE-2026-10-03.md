@@ -1146,6 +1146,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/scheduled-email.ts`, `lib/email.ts` (`scheduledAt`, `cancelScheduledEmail`), `lib/mouse/tools.ts` (`send_email`, `check_sent_mail`, `cancel_scheduled_email`), `lib/mouse/tool-kinds.ts`, `lib/mouse/prompt.ts`, `tests/scheduled-email.test.ts`.
 - **Needs:** email (Resend).
 
+### The assistant reads PDFs and photos attached to an email it opens
+- **Problem:** opening an email gave the assistant its text and its attachments' names only. A supplier invoice that arrived as a PDF in the assistant's own inbox could not be read, so asked to log a delivery against it, the assistant asked a person to type in the quantities from that invoice.
+- **Change:** `openEmail` takes an attachment fetcher; `open_email` passes `fileAttachments` (Resend's received-email attachments API), so up to three PDFs or photos under 4 MB come back as `filesForModel` and reach the model as document and image blocks. `toolResultContent` now takes several files (`filesForModel`) as well as one (`fileForModel`), and gives a PDF its filename as the document title. A PDF that could not be fetched is listed in `attachmentsNotRead` rather than skipped silently. Customer mail is still refused before anything is fetched, and the stored chat keeps only ids and sizes, never the bytes. The prompt now says to read a figure off an emailed invoice before asking for it, and that a purchase order the assistant made is its own record: log the PO quantities on delivery, then correct from the invoice.
+- **Files:** `lib/email-lookup.ts` (`openEmail`, `EmailFiles`), `lib/mouse/runner.ts` (`toolResultContent`), `lib/mouse/tools.ts` (`open_email`), `lib/mouse/prompt.ts`, `tests/email-lookup.test.ts`.
+- **Needs:** email (Resend inbound).
+
 ---
 
 ## Setup notes for a new install

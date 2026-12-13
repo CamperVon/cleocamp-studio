@@ -4,7 +4,7 @@ import type Anthropic from '@anthropic-ai/sdk'
 import {
   EMAIL_INDEX_MAX_CHARS, EMAIL_PREVIEW_CHARS, emailIdProblem, emailIndex, emailSearchWhere, newEmailOpenBudget, ONE_EMAIL_PER_TURN, openEmail, previewOf, type InboundRow,
 } from '../lib/email-lookup'
-import { runLoop } from '../lib/mouse/runner'
+import { runLoop, toolResultContent } from '../lib/mouse/runner'
 import { resultChars, storedResult } from '../lib/mouse/outcomes'
 import { TOOLS } from '../lib/mouse/tools'
 import { TOOL_KINDS } from '../lib/mouse/tool-kinds'
@@ -94,6 +94,26 @@ test('opening an id returns that one email in full', async () => {
   const htmlOnly = row({ text: null, html: '<p>Order: 12 Cleo Bags</p>' })
   const h = await openEmail(htmlOnly.id, async () => htmlOnly)
   assert.ok(h.found && h.body === 'Order: 12 Cleo Bags' && /no text part/.test(h.bodyIs ?? ''))
+})
+
+test('an emailed invoice PDF is handed to Mouse to read, and customer mail never fetches files (13 Dec 2026)', async () => {
+  const inv = row({ subject: 'UNITED LEATHER | Invoice Request', raw: { data: { email_id: 're_1', attachments: [{ filename: 'InvoiceUL50096.pdf', content_type: 'application/pdf' }] } } })
+  const asked: Array<string | undefined> = []
+  const files = async (emailId: string | undefined) => { asked.push(emailId); return { files: [{ mediaType: 'application/pdf', base64: 'JVBERi0x', filename: 'InvoiceUL50096.pdf' }], skipped: [] } }
+  const r = await openEmail(inv.id, async () => inv, files) as Record<string, unknown>
+  assert.deepEqual(asked, ['re_1'])
+  assert.equal((r.filesForModel as unknown[]).length, 1)
+  assert.match(String(r.attachmentsRead), /InvoiceUL50096\.pdf/)
+  const c = toolResultContent(r) as Array<{ type: string; text?: string }>
+  assert.equal(c[0].type, 'document')
+  assert.ok(!c.at(-1)!.text!.includes('JVBERi0x'), 'the bytes go as the document, not as JSON')
+  // A PDF that could not be fetched is named, never silently skipped.
+  const none = await openEmail(inv.id, async () => inv, async () => ({ files: [], skipped: [] })) as Record<string, unknown>
+  assert.ok(Array.isArray(none.attachmentsNotRead) && (none.attachmentsNotRead as string[])[0].includes('could not be fetched'))
+  const cust = row({ toAddress: 'support@send.example.com', raw: inv.raw })
+  asked.length = 0
+  await openEmail(cust.id, async () => cust, files)
+  assert.deepEqual(asked, [], 'a customer\'s attachments are never fetched')
 })
 
 test('nonexistent, partial, several or malformed ids fail safely, without a lookup', async () => {

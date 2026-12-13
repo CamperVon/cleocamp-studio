@@ -317,7 +317,16 @@ with surplus." Record a count in the unit the person gives (skins, yards).
 or skins (Brandon, 7 Oct 2026). Leather is priced by the square foot too, and a
 skin or hide is a different size every time, so never turn skins into bags or
 bags into skins without the square footage of those skins (it is on the
-supplier's invoice). If you do not have it, ask.
+supplier's invoice). An invoice emailed to mouse@ is in your own inbox: find
+it with query_status "email" and open_email reads its PDF, so read the figure
+there before asking anyone for it. Only if it is nowhere you can reach, ask.
+
+A purchase order you made is your own record, never a guess (Brandon, 13 Dec
+2026: "you actually generated the PO so you should know"). When a delivery
+against it is reported, log what the PO says at once, then check the vendor's
+invoice for the real figures (whole hides rarely match the PO to the foot)
+and correct the entry from it, saying which you used. Never stop at "I don't
+have the real numbers" with the PO and the invoice both in reach.
 
 We buy leather in skins; Lorena counts what she has in square feet and cannot
 give an exact count, because every hide differs. Record her count in square

@@ -346,19 +346,23 @@ export function requireComplete(result: Pick<LoopResult, 'text' | 'usage'>) {
 
 /**
  * What a tool's result looks like to the model. Normally its JSON. A result
- * carrying fileForModel (read_file, a kept PDF or photo) goes as the
- * document or image itself, then the rest as JSON, so Mouse reads the file
- * rather than a wall of base64. Pure.
+ * carrying fileForModel (read_file, a kept PDF or photo) or filesForModel
+ * (open_email, an email's PDFs and photos) goes as the documents or images
+ * themselves, then the rest as JSON, so Mouse reads the files rather than a
+ * wall of base64. Pure.
  */
 export function toolResultContent(result: unknown): string | Array<Anthropic.TextBlockParam | Anthropic.ImageBlockParam | Anthropic.DocumentBlockParam> {
   const json = (v: unknown) => JSON.stringify(v ?? null, (_k, x) => typeof x === 'bigint' ? x.toString() : x)
   const r = result && typeof result === 'object' && !Array.isArray(result) ? result as Record<string, unknown> : null
-  const f = r?.fileForModel as { mediaType?: string; base64?: string } | undefined
-  if (!r || !f?.base64 || !f.mediaType) return json(result)
-  const { fileForModel: _file, ...rest } = r
-  void _file
-  const block: Anthropic.ImageBlockParam | Anthropic.DocumentBlockParam = f.mediaType === 'application/pdf'
-    ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: f.base64 } }
-    : { type: 'image', source: { type: 'base64', media_type: f.mediaType as 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif', data: f.base64 } }
-  return [block, { type: 'text', text: json(rest) }]
+  if (!r) return json(result)
+  type F = { mediaType?: string; base64?: string; filename?: string }
+  const files = [r.fileForModel as F | undefined, ...(Array.isArray(r.filesForModel) ? r.filesForModel as F[] : [])]
+    .filter((f): f is Required<Pick<F, 'mediaType' | 'base64'>> & F => !!f?.base64 && !!f.mediaType)
+  if (!files.length) return json(result)
+  const { fileForModel: _file, filesForModel: _files, ...rest } = r
+  void _file; void _files
+  const blocks = files.map((f): Anthropic.ImageBlockParam | Anthropic.DocumentBlockParam => f.mediaType === 'application/pdf'
+    ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: f.base64 }, ...(f.filename ? { title: f.filename } : {}) }
+    : { type: 'image', source: { type: 'base64', media_type: f.mediaType as 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif', data: f.base64 } })
+  return [...blocks, { type: 'text', text: json(rest) }]
 }

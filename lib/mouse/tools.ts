@@ -7745,7 +7745,10 @@ export const TOOLS: Record<string, Tool> = {
       name: 'open_email',
       description:
         'Open ONE inbound email in full by its id, from a query_status "email" search: its complete text ' +
-        '(an email with only HTML is read as text), who sent it, to whom, when, and its attachments\' names. ' +
+        '(an email with only HTML is read as text), who sent it, to whom, when, its attachments\' names, and its ' +
+        'PDFs and photos themselves (an invoice, a receipt, a packing slip; up to three), which you read like a file. ' +
+        'When a figure you need is on an emailed invoice, open that email and read it: never ask the person to type ' +
+        'in what an attachment in your own inbox says. ' +
         'Only when the exact wording or a detail missing from the search preview is needed. One id per call, ' +
         'and ONE email per turn: this is enforced, and a second open_email in the same turn is refused without ' +
         'reading anything. Choose the email from the search list first; if it is unclear which, ask the person. ' +
@@ -7758,10 +7761,11 @@ export const TOOLS: Record<string, Tool> = {
     },
     run: async (i) => {
       const { openEmail } = await import('@/lib/email-lookup')
+      const { fileAttachments } = await import('@/lib/inbound-body')
       return openEmail(i.id, (id) => db.inboundEmail.findUnique({
         where: { id },
         select: { id: true, fromAddress: true, toAddress: true, subject: true, text: true, html: true, raw: true, receivedAt: true },
-      }))
+      }), fileAttachments)
     },
   },
 

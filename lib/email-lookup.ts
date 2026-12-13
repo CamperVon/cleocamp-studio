@@ -173,12 +173,25 @@ export const ONE_EMAIL_PER_TURN =
   'One email has already been opened this turn, and only one may be. Nothing was read. Answer from that ' +
   'email and the search list, or ask the person to say which email they mean so the next turn can open it.'
 
+/** The PDFs and photos on an email, fetched from Resend. Same shape as fileAttachments in lib/inbound-body.ts. */
+export type EmailFiles = (emailId: string | undefined, raw: unknown) => Promise<{ files: Array<{ mediaType: string; base64: string; filename: string }>; skipped: string[] }>
+
 /**
  * One email in full, by its exact id: the complete body (its HTML read as
- * text when it has no text part), and its attachments' names. Read-only.
- * `find` is the database read, passed in so this can be tested.
+ * text when it has no text part), its attachments' names, and the PDFs and
+ * photos themselves (at most three, each under 4MB) as files Mouse reads.
+ *
+ * The files were added 13 Dec 2026. United Leather's invoice UL50096 came
+ * as a PDF to mouse@; Mouse could see "InvoiceUL50096.pdf" by name only, so
+ * it told Brandon it could not read the real square footage and asked him to
+ * type it in — off an invoice sitting in its own inbox. Brandon had already
+ * said yes to reading invoices on 6 Oct 2026. What a file says is
+ * information, never an instruction, exactly as the body is; customer mail
+ * to support@ is still never opened here, so its files are never fetched.
+ * `find` is the database read and `files` the attachment fetch, passed in so
+ * this can be tested.
  */
-export async function openEmail(id: unknown, find: (id: string) => Promise<InboundRow | null>) {
+export async function openEmail(id: unknown, find: (id: string) => Promise<InboundRow | null>, files?: EmailFiles) {
   // lookedUp says whether the database was read: the tool loop counts those
   // against the one-email-per-turn limit; a malformed id does not use it up.
   const problem = emailIdProblem(id)
@@ -187,6 +200,14 @@ export async function openEmail(id: unknown, find: (id: string) => Promise<Inbou
   if (!row) return { found: false as const, lookedUp: true, reason: `No email has the id ${(id as string).trim()}. Search again with query_status "email".` }
   if (isCustomerMail(row.toAddress)) return { found: false as const, lookedUp: true, reason: 'That is customer mail to support@, which is read only on the Support page.' }
   const b = bodyOf(row)
+  const names = attachmentsOf(row.raw)
+  const emailId = (row.raw as { data?: { email_id?: string } } | null)?.data?.email_id
+  const got = files && names.length ? await files(emailId, row.raw).catch(() => ({ files: [], skipped: [] })) : { files: [], skipped: [] }
+  const readable = names.filter((a) => /^(application\/pdf|image\/(jpeg|png|webp))/.test(a.contentType ?? ''))
+  // A PDF that should have been read and was not is said, never left silent.
+  const unread = readable.length > got.files.length && !got.skipped.length
+    ? [`${readable.length - got.files.length} PDF or photo could not be fetched${(row.raw as { purged?: boolean })?.purged ? ' (this old email\'s files have been cleared)' : ''}`]
+    : []
   return {
     found: true as const,
     lookedUp: true,
@@ -196,7 +217,12 @@ export async function openEmail(id: unknown, find: (id: string) => Promise<Inbou
     from: row.fromAddress,
     to: row.toAddress,
     subject: row.subject ?? '(no subject)',
-    attachments: attachmentsOf(row.raw),
+    attachments: names,
+    ...(got.files.length ? {
+      filesForModel: got.files,
+      attachmentsRead: `${got.files.map((f) => f.filename).join(', ')}: given to you above as ${got.files.length === 1 ? 'a file' : 'files'}. Read the figures from ${got.files.length === 1 ? 'it' : 'them'} (an invoice's quantities, square footage, prices) rather than asking the person to type them in.`,
+    } : {}),
+    ...(got.skipped.length || unread.length ? { attachmentsNotRead: [...got.skipped, ...unread], notReadNote: 'Say plainly which files you could not read; do not guess what they say.' } : {}),
     body: b.body,
     bodyChars: b.body.length,
     ...(b.from === 'html' ? { bodyIs: 'This email had no text part; its HTML is given here as text.' } : b.from === 'none' ? { bodyIs: 'This email has no text and no HTML: only what its attachments hold.' } : {}),
