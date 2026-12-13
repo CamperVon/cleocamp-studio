@@ -1164,6 +1164,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/po-strings.ts`, `app/po/[poNumber]/page.tsx` (comment).
 - **Needs:** nothing.
 
+### Dependency security updates (13 Dec 2026)
+- **Problem:** `npm audit` listed 31 known issues, 2 critical: a remote code execution in Next.js's `next/og` image response, and a command injection in `cross-spawn`. Others included memory exhaustion in the MCP SDK and zod, and denial-of-service bugs in body-parser, sharp, hono and several build tools.
+- **Change:** Next.js and eslint-config-next 16.3.4 → 16.5.1, `@modelcontextprotocol/sdk` 1.31.0 → 1.32.2, Prisma (CLI, client, adapters) → 7.10.1, zod → 4.6.7, transitive fixes through `npm audit fix`, and `overrides` for `effect` (Prisma CLI, ^3.22.6) and `uuid` (exceljs, ^11.1.1). Left: exceljs's `unzipper` (Zip Slip; exceljs reads in memory and never extracts to disk; the fixed 0.12.5 breaks the Next bundle by requiring `@aws-sdk/client-s3`), and moderate `glob`/`archiver` issues inside exceljs's writer, which only a breaking exceljs change would fix.
+- **Files:** `package.json`, `package-lock.json`.
+- **Needs:** nothing.
+
 ---
 
 ## Setup notes for a new install
