@@ -24,20 +24,24 @@ export class ToolError extends Error {
 
 /**
  * Who is asking, and how to reach Shopify for live stock. Claude (claude.ai,
- * through OAuth) gets every tool; Muse (its own key) gets the ones that hold
- * nothing about customers, stores or the team's opinions (MUSE_TOOLS).
+ * through OAuth) gets every tool; a client with its own key gets the read
+ * tools, the general ones in lib/core/mcp-tools.ts, and make_change.
  */
 export type ToolContext = {
   /** agent: a client holding its own key (lib/core/auth.ts), reading by its scopes. */
-  audience: 'claude' | 'muse' | 'agent'
+  audience: 'claude' | 'agent'
   /** For audience agent: the client and what it may read. */
   clientId?: string
   scopes?: readonly string[]
   liveStock?: LiveStock
-  /** Who approved the connection (a personal sign-in), or null for the shared password or Muse. */
+  /** Who approved the connection (a personal sign-in), or null for the shared password. */
   personId?: string | null
   /** Mouse's chat turn, for tell_mouse (lib/mcp/tell.ts); injected in tests. */
   runMouse?: import('@/lib/mcp/tell').MouseRunner
+  /** The app's address, for links in answers (a research task's files). */
+  origin?: string
+  /** Runs a Mouse tool for make_change (lib/core/write.ts); injected in tests. */
+  runTool?: import('@/lib/core/write').ToolRunner
 }
 
 export type McpTool<S extends z.ZodRawShape = z.ZodRawShape> = {
@@ -46,8 +50,9 @@ export type McpTool<S extends z.ZodRawShape = z.ZodRawShape> = {
   description: string
   input: S
   /**
-   * Only the two tell tools (lib/mcp/tell.ts). Every other tool runs in a
-   * READ ONLY transaction; these run on the plain client, because they write.
+   * The two tell tools (lib/mcp/tell.ts) and make_change (lib/core/write.ts).
+   * Every other tool runs in a READ ONLY transaction; these run on the plain
+   * client, because they write.
    */
   writes?: boolean
   run: (tx: Tx, input: z.infer<z.ZodObject<S>>, ctx: ToolContext) => Promise<unknown>
@@ -233,8 +238,7 @@ export const getProduct = tool({
         orderBy: { component: { name: 'asc' } },
         select: { qtyPerUnit: true, size: true, colorway: true, notes: true, component: { select: { name: true, category: true, unitOfMeasure: true, unitCostCents: true, leadTimeDays: true, vendor: { select: { name: true } } } } },
       }),
-      // The team's notes stay inside the company: Muse never gets them (CLAUDE.md §4).
-      ctx.audience === 'muse' ? [] : tx.note.findMany({ where: { entityType: 'PRODUCT', entityId: id, supersededAt: null }, orderBy: { createdAt: 'desc' }, take: 30, select: { content: true, createdAt: true } }),
+      tx.note.findMany({ where: { entityType: 'PRODUCT', entityId: id, supersededAt: null }, orderBy: { createdAt: 'desc' }, take: 30, select: { content: true, createdAt: true } }),
     ])
     const { live, stock } = await liveFor([p], ctx)
     return {
@@ -246,7 +250,7 @@ export const getProduct = tool({
         onlyFor: [b.colorway, b.size ? `size ${b.size}` : null].filter(Boolean).join(', ') || null,
         supplier: b.component.vendor?.name ?? null, unitCost: usd(b.component.unitCostCents), leadTimeDays: b.component.leadTimeDays,
       })),
-      ...(ctx.audience === 'muse' ? {} : { notes: notes.map((n) => ({ date: laDate(n.createdAt), text: n.content })) }),
+      notes: notes.map((n) => ({ date: laDate(n.createdAt), text: n.content })),
     }
   },
 })
@@ -652,15 +656,5 @@ export const styleSystem = tool({
     }
   },
 })
-
-/**
- * What Muse may read (Brandon, 16 Oct 2026: Muse can connect too). Muse is an
- * outside researcher, and what it sees leaves the company (CLAUDE.md §4: never
- * customers, wholesale stores, bank figures or our people's opinions). So not
- * the notes, the open questions or the brief, which carry all of those, and
- * get_product leaves its notes out for Muse. Products, prices, POs, vendors
- * (already without contact or bank details) and the style system it can read.
- */
-export const MUSE_TOOLS: ReadonlySet<string> = new Set(['list_products', 'get_product', 'wholesale_price_list', 'list_purchase_orders', 'get_purchase_order', 'list_vendors', 'style_system'])
 
 export const MCP_TOOLS = [listProducts, getProduct, wholesalePriceList, listPurchaseOrders, getPurchaseOrder, listOpenQuestions, searchNotes, getLatestSnapshot, listVendors, listComponentStock, styleSystem] as McpTool[]

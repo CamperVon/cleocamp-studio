@@ -18,7 +18,7 @@ import { tool, ToolError } from '@/lib/mcp/tools'
  * every Claude Code session reads before anything else (CLAUDE.md). It
  * changes no business data.
  *
- * Claude only: Muse never gets either (MUSE_TOOLS).
+ * Claude only: never a client with its own key (lib/mcp/server.ts).
  */
 
 export const FROM_CLAUDE_TITLE = 'From Claude'

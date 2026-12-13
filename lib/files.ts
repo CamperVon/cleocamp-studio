@@ -47,6 +47,8 @@ export function sizeLabel(bytes: number): string {
 export function recordHref(kind: string, id: string): string {
   // A link pinned to the Drive page under a section (lib/drive.ts).
   if (kind === 'drive') return '/drive'
+  // Sent with a researcher's report (lib/muse.ts recordReport).
+  if (kind === 'research-report') return `/muse#rec-${id}`
   // app/po/[poNumber] also opens by the order's id.
   if (kind === 'purchase_order') return `/po/${id}`
   return `/${kind === 'product' ? 'products' : kind === 'component' ? 'components' : 'vendors'}#rec-${id}`

@@ -9,8 +9,8 @@ import { PrismaClient } from '../generated/prisma/client'
 import { checkAuthorize, issueCode, OAuthError, registerClient, tokenRequest, verifyAccess, type AuthorizeParams } from '../lib/mcp/oauth'
 import { scrubText } from '../lib/mcp/scrub'
 import { LIVE_STOCK_QUERY } from '../lib/mcp/live-stock'
-import { ALL_TOOLS, handleMcp, MUSE_CLIENT_ID, runTool } from '../lib/mcp/server'
-import { MCP_TOOLS, MUSE_TOOLS } from '../lib/mcp/tools'
+import { ALL_TOOLS, handleMcp, runTool } from '../lib/mcp/server'
+import { MCP_TOOLS } from '../lib/mcp/tools'
 
 /**
  * The Claude connector against a real Postgres: every migration applied to an
@@ -226,7 +226,6 @@ test('list_component_stock: running count by place, with recent movements; filte
   assert.equal((await call('list_component_stock', { heldAt: 'Old Buttons' })).data.total, 0)
   assert.equal((await call('list_component_stock', { category: 'TRIM' })).data.items[0].component, 'Shell button 15mm')
   assert.equal((await call('list_component_stock', { search: 'silver', movements: 0 })).data.items[0].recentMovements, undefined)
-  assert.ok(!MUSE_TOOLS.has('list_component_stock'), 'Muse does not see where suppliers hold what')
 })
 
 test('style_system: category letters, families with their next version, retired numbers, colours and sizes', async () => {
@@ -436,43 +435,6 @@ test('the live stock request to Shopify is a read, never a mutation', () => {
   assert.doesNotMatch(LIVE_STOCK_QUERY, /mutation|Set|Adjust|update|delete|create/i)
 })
 
-// ---- Muse, with its own key, on a narrower set of tools ----
-
-const MUSE_KEY = 'muse-test-key-' + 'x'.repeat(40)
-const museRpc = (body: unknown, headers: Record<string, string>) => new Request(`${ORIGIN}/api/mcp`, {
-  method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers }, body: JSON.stringify(body),
-})
-
-test('Muse connects with its own key only while switched on, and sees no notes, questions or brief', async () => {
-  const before = process.env.MUSE_API_KEY
-  process.env.MUSE_API_KEY = MUSE_KEY
-  try {
-    const list = { jsonrpc: '2.0', id: 1, method: 'tools/list' }
-    assert.equal((await handleMcp(museRpc(list, { authorization: `Bearer ${MUSE_KEY}` }), { db, origin: ORIGIN })).status, 401, 'switched off: no row')
-    await db.mcpClient.create({ data: { id: MUSE_CLIENT_ID, name: 'Muse', redirectUris: [], tokenEndpointAuthMethod: 'muse-key' } })
-    assert.equal((await handleMcp(museRpc(list, { authorization: 'Bearer wrong-key-' + 'y'.repeat(40) }), { db, origin: ORIGIN })).status, 401, 'wrong key')
-    const listed = await (await handleMcp(museRpc(list, { authorization: `Bearer ${MUSE_KEY}` }), { db, origin: ORIGIN })).json()
-    assert.deepEqual(listed.result.tools.map((t: { name: string }) => t.name).sort(), [...MUSE_TOOLS].sort())
-    for (const hidden of ['search_notes', 'list_open_questions', 'get_latest_snapshot']) assert.ok(!MUSE_TOOLS.has(hidden), hidden)
-    const notes = await (await handleMcp(museRpc({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'search_notes', arguments: {} } }, { 'x-api-key': MUSE_KEY }), { db, origin: ORIGIN })).json()
-    assert.ok(notes.error || notes.result?.isError, 'a tool Muse does not have cannot be called')
-    const product = await (await handleMcp(museRpc({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_product', arguments: { query: 'TCO101' } } }, { 'x-api-key': MUSE_KEY }), { db, origin: ORIGIN })).json()
-    const p = JSON.parse(product.result.content[0].text)
-    assert.equal(p.name, 'Cleo Tee')
-    assert.equal(p.notes, undefined, 'no team notes for Muse')
-    assert.ok(await db.mcpCall.findFirst({ where: { clientId: MUSE_CLIENT_ID, tool: 'get_product' } }), 'Muse\'s calls are logged as Muse')
-    // A new registration's clean-up never removes Muse's switch.
-    await db.mcpClient.update({ where: { id: MUSE_CLIENT_ID }, data: { createdAt: new Date(Date.now() - 7 * 864e5) } })
-    await registerClient(db, { redirect_uris: [CALLBACK] })
-    assert.ok(await db.mcpClient.findUnique({ where: { id: MUSE_CLIENT_ID } }))
-    await db.mcpClient.delete({ where: { id: MUSE_CLIENT_ID } })
-    assert.equal((await handleMcp(museRpc(list, { authorization: `Bearer ${MUSE_KEY}` }), { db, origin: ORIGIN })).status, 401, 'switched off again')
-  } finally {
-    if (before === undefined) delete process.env.MUSE_API_KEY
-    else process.env.MUSE_API_KEY = before
-  }
-})
-
 // ---- passing something on: tell_mouse and tell_claude_code (Brandon, 16 Oct 2026) ----
 
 const tellMouse = ALL_TOOLS.find((t) => t.name === 'tell_mouse')!
@@ -508,6 +470,3 @@ test('tell_claude_code leaves a request in the troubleshooting log and touches n
   assert.deepEqual([row.kind, row.source, row.tool, row.detail, row.asked, row.fixedAt], ['REQUEST', 'claude-chat', 'tell_claude_code', 'Show the wholesale price on the Products page too.', 'From Cleo, via a Claude chat', null])
 })
 
-test('Muse never gets the tools that pass something on', () => {
-  for (const t of ['tell_mouse', 'tell_claude_code']) assert.ok(!MUSE_TOOLS.has(t), t)
-})

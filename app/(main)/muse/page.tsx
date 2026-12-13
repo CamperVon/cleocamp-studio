@@ -13,13 +13,19 @@ const day = (d: Date) => d.toLocaleDateString('en-US', { timeZone: 'America/Los_
  * what was sent, what Muse asked, and what it found.
  */
 export default async function MusePage() {
-  const rows = await db.museTask.findMany({
+  const rows = await db.researchTask.findMany({
     orderBy: { createdAt: 'desc' }, take: 40,
     include: { questions: { orderBy: { createdAt: 'asc' } } },
   })
   const tasks = await Promise.all(rows.map((t) => settleTeamAnswers(t)))
   // Our side of each comparison, from our own records at the time of looking.
   const costs = new Map(await Promise.all(tasks.map(async (t) => [t.id, await ourCosts(t.records)] as const)))
+  // Files sent with a report, beside its PDF (lib/muse.ts recordReport).
+  const attached = await db.storedFileLink.findMany({
+    where: { kind: 'research-report', recordId: { in: tasks.map((t) => t.id) } },
+    orderBy: { createdAt: 'asc' }, select: { recordId: true, file: { select: { id: true, filename: true } } },
+  })
+  const filesOf = (id: string) => attached.filter((a) => a.recordId === id).map((a) => a.file)
   return (
     <Page title="Muse" lede="Research Mouse has handed to Muse, the outside researcher. Muse reports; it never changes anything here. Ask Mouse to hand something over.">
       <Card title={`Tasks (${tasks.length})`}>
@@ -93,6 +99,11 @@ export default async function MusePage() {
                         </details>
                       ) : null}
                       {t.reportFileId ? <a href={`/files/${t.reportFileId}`} className="inline-block text-xs underline">Muse&apos;s PDF</a> : null}
+                      {filesOf(t.id).length ? (
+                        <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                          {filesOf(t.id).map((f) => <a key={f.id} href={`/files/${f.id}`} className="underline">{f.filename}</a>)}
+                        </p>
+                      ) : null}
                       {t.questions.length ? (
                         <section>
                           <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Muse asked</h3>

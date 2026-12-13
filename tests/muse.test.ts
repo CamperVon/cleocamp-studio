@@ -1,26 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { ASK_TEAM, checkQuestion, checkReport, museAuthorized, museKey, readAnswer, taskForMuse } from '../lib/muse'
-
-const KEY = 'k'.repeat(40)
-
-test('the Muse API answers only its own key, and is off without one', () => {
-  assert.equal(museAuthorized(`Bearer ${KEY}`, KEY), true)
-  assert.equal(museAuthorized(`Bearer ${KEY}x`, KEY), false)
-  assert.equal(museAuthorized(KEY, KEY), false) // no "Bearer"
-  assert.equal(museAuthorized(null, KEY), false)
-  assert.equal(museAuthorized(`Bearer ${KEY}`, undefined), false) // no key set: off
-  assert.equal(museAuthorized('Bearer short', 'short'), false) // a weak key never works
-})
-
-test('harmless variations of the right key still work; a wrong key still does not', () => {
-  assert.equal(museAuthorized(`bearer ${KEY}`, KEY), true)
-  assert.equal(museAuthorized(`Bearer   ${KEY}  `, KEY), true)
-  assert.equal(museAuthorized(null, KEY, ` ${KEY}\n`), true) // X-API-Key
-  assert.equal(museAuthorized(null, museKey(`${KEY}\n`), KEY), true) // a line break pasted into Vercel
-  assert.equal(museAuthorized(null, KEY, `${KEY}x`), false)
-  assert.equal(museAuthorized('Basic abc', KEY), false)
-})
+import { ASK_TEAM, checkQuestion, checkReport, readAnswer, taskForMuse } from '../lib/muse'
 
 test('a question must be text, and not too long', () => {
   assert.deepEqual(checkQuestion({ question: '  Is 16 momme required? ' }), { question: 'Is 16 momme required?' })
@@ -65,7 +45,7 @@ test('Muse sees an answer only once it is answered, and file links need its key'
   const v = taskForMuse(t, [{ id: 'f1', title: 'Colour card', mediaType: 'application/pdf', sizeBytes: 1000 }], 'https://admin.cleocamp.com')
   assert.equal(v.status, 'open')
   assert.deepEqual(v.questions.map((q) => [q.status, q.answer]), [['answered', '54 in'], ['pending', null]])
-  assert.equal(v.files[0].url, 'https://admin.cleocamp.com/api/muse/tasks/t1/files/f1')
+  assert.equal(v.files[0].url, 'https://admin.cleocamp.com/api/v1/research/t1/files/f1')
 })
 
 test('comparisons are checked, and set against our own price by code', async () => {

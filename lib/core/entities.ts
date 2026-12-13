@@ -13,6 +13,7 @@ import type { DictField, DictModel, Dictionary } from '@/lib/core/schema-parse'
  *   correspondence email and texts, in and out
  *   chats          conversations with Mouse
  *   system         the app's own telemetry
+ *   write          not a table scope: lets a client ask for writes (lib/core/write.ts)
  *   never          not readable by any client, on any scope
  *
  * hidden: fields never returned, whatever the scope (secrets, raw file bytes).
@@ -20,7 +21,7 @@ import type { DictField, DictModel, Dictionary } from '@/lib/core/schema-parse'
  * system: where the rows come from, for provenance.
  */
 
-export const SCOPES = ['read', 'contacts', 'pii', 'correspondence', 'chats', 'system'] as const
+export const SCOPES = ['read', 'contacts', 'pii', 'correspondence', 'chats', 'system', 'write'] as const
 export type Scope = (typeof SCOPES)[number]
 
 export type EntityRule = {
@@ -88,8 +89,8 @@ export const ENTITY_RULES: Record<string, EntityRule> = {
   MouseIssue: { scope: 'system', system: 'studio-mouse' },
   StoredFile: R('studio-mouse', { hidden: ['data'] }),
   StoredFileLink: R(),
-  MuseTask: R(),
-  MuseQuestion: R(),
+  ResearchTask: R(),
+  ResearchQuestion: R(),
   Style: R(),
   Pattern: R(),
   StyleCode: R(),
@@ -104,6 +105,8 @@ export const ENTITY_RULES: Record<string, EntityRule> = {
   ApiClient: { scope: 'system', system: 'studio-mouse' },
   ApiKey: { scope: 'never' },
   ChangeLog: { scope: 'system', system: 'studio-mouse' },
+  WriteRequest: { scope: 'system', system: 'studio-mouse' },
+  OrderRecord: R(),
 }
 
 export const DICTIONARY = dictionary as Dictionary

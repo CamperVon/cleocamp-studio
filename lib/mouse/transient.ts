@@ -235,7 +235,7 @@ async function loadState() {
     db.salesSnapshot.aggregate({ _max: { date: true } }),
     db.financialSnapshot.findFirst({ orderBy: { forDate: 'desc' }, select: { forDate: true, cashCents: true, apCents: true } }),
     db.wholesaleShipment.count({ where: { paid: false } }),
-    db.museTask.count({ where: { status: 'OPEN' } }).catch(() => 0),
+    db.researchTask.count({ where: { status: 'OPEN' } }).catch(() => 0),
   ])
   return { alerts, items, products, componentsLow, pos, runs, events, forecasts, support, notes, recentNotes, sync, lastSale, finances, wholesaleUnpaid, muse, soon }
 }

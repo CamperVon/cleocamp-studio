@@ -74,7 +74,7 @@ export async function restockWithMuse(opts: { dryRun?: boolean } = {}): Promise<
   const [components, rates, recent, studio] = await Promise.all([
     db.component.findMany({ where: { id: { in: ids } }, select: { id: true, onHandQty: true } }),
     packingRates(),
-    db.museTask.findMany({ where: { OR: [{ status: 'OPEN' }, { createdAt: { gte: since } }] }, select: { records: true, status: true } }),
+    db.researchTask.findMany({ where: { OR: [{ status: 'OPEN' }, { createdAt: { gte: since } }] }, select: { records: true, status: true } }),
     db.location.findFirst({ where: { isDefault: true }, select: { address: true } }),
   ])
   for (const s of MUSE_BUYS) {
@@ -101,7 +101,7 @@ export async function restockWithMuse(opts: { dryRun?: boolean } = {}): Promise<
       continue
     }
     if (!opts.dryRun) {
-      await db.museTask.create({
+      await db.researchTask.create({
         data: {
           title: `${BUY_PREFIX}${s.name.toLowerCase()} (${s.spec.replace(/\.$/, '').toLowerCase()})`.slice(0, 160),
           brief: restockBrief(s, onHand!, perDay!, studio?.address ?? null),

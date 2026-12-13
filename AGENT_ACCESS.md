@@ -1,14 +1,13 @@
 # Agent access to Studio Mouse
 
 How any outside agent (Poke, Claude Code, a script, another vendor's AI) reads
-the Studio Mouse database. Written 13 Dec 2026. Phase 1 is **read only**;
-writes come in Phase 2 and are described at the end so nobody builds around
-their absence.
+and changes the Studio Mouse database. Written 13 Dec 2026. Reads are in
+sections 4 to 6, writes in section 9, research tasks in section 10.
 
 There is one rule behind everything here: **an agent never touches the
-database.** No connection string, no SQL. Every read goes through the service
-layer in `lib/core/`, the same code Mouse uses, so an agent sees the numbers
-Mouse sees, worked out the same way.
+database.** No connection string, no SQL. Every read and every write goes
+through the service layer in `lib/core/`, the same code Mouse uses, so an
+agent sees the numbers Mouse sees and is held to the checks Mouse is held to.
 
 ## 1. Two doors, one layer
 
@@ -57,15 +56,16 @@ added without one.
 | `pii` | Customers and support cases. |
 | `correspondence` | Stored emails and text messages. |
 | `chats` | Conversations with Mouse, including Cleo's and Jane's. |
-| `system` | App telemetry: troubleshooting log, call logs, the change log itself. |
+| `system` | App telemetry: troubleshooting log, call logs, the change log itself, and every agent write. |
+| `write` | Changes, through the operations in section 9. |
 
 Never readable on any scope: sign-in grants, API key hashes, the QuickBooks
 connection, and secret fields (say tokens, raw email source, file bytes).
 Card numbers, bank details and keys are scrubbed from every answer whatever
 the scope.
 
-Poke and Claude Code hold every scope above (Brandon, 13 Dec 2026: Poke should
-be able to act the way Claude Code does).
+Poke and Claude Code hold every scope above, `write` included (Brandon,
+13 Dec 2026: Poke should be able to act the way Claude Code does).
 
 ## 4. Reading
 
@@ -147,34 +147,134 @@ what those systems and Mouse's records say; they never invent a price.
 ## 7. MCP tools
 
 With a client key, `/api/mcp` serves the look-up tools Claude uses
-(products, POs, vendors, notes and so on) plus five general ones:
+(products, POs, vendors, notes and so on) plus these:
 
 - `describe_schema`: tables, fields and meanings
 - `query_records`: list with the same filters and cursors as REST
 - `get_record`: one record, by id or another unique field, with related records
 - `changes_since`: the change feed
 - `summary`: any view in section 6
+- `list_research_tasks`, `get_research_task`: section 10
+- `list_operations`, `make_change`, `check_change`: section 9
 
-Every tool is marked read only. `tell_mouse` and `tell_claude_code` are not
-served to client keys.
+Only `make_change` and `get_research_task` (which marks a task picked up)
+are not read only. `tell_mouse` and `tell_claude_code` are not served to
+client keys.
 
 ## 8. Limits, errors, logging
 
 - **Rate limit:** per client, 120 calls a minute by default. Over it you get
   `429` with `Retry-After: 60`.
 - **Errors:** `{ "error": { "code", "message" } }`. `401` bad or revoked key,
-  `403` outside your scopes, `404` no such table or record, `400` bad filter,
-  `405` anything but GET (Phase 1 is read only).
+  `403` outside your scopes, `404` no such table, record or operation, `400`
+  bad filter or input, `405` a method a route does not take (everything is
+  GET except `POST /writes`), `409` stale version or reused key, `422` Mouse
+  refused the change, `429` too many calls or questions.
 - **Logging:** every call is logged with the client, the route, how long it
   took and whether it worked. Arguments and answers are never logged. The
-  log shows on the Claude Connector page.
+  log shows on the Claude Connector page. Writes are also kept in full, see
+  section 9.
 
-## 9. What comes next (Phase 2)
+## 9. Writing
 
-Writes, approved by Brandon on 13 Dec 2026, will go through the same layer:
-typed actions (not raw table writes) with idempotency keys, the record's
-`version` for optimistic concurrency, a dry run, soft delete only, a full
-audit log with the client as actor, and the same validation the app's own
-screens use. Anything that sends, invoices or moves money, including support
-replies, stays a draft until a person taps it in the app, exactly as it does
-for Mouse today.
+Every change is an **operation**, sent as `POST /api/v1/writes` (or the MCP
+tool `make_change` with the same fields). There are no raw table writes. Most
+operations run one of Mouse's own tools, so the duplicate checks, the Shopify
+write-through, the PO receipt tick-off and every refusal apply exactly as
+they do in a chat with Mouse.
+
+```json
+POST /api/v1/writes
+{
+  "operation": "record_order",
+  "input": { "merchant": "Uline", "orderNumber": "123", "orderedAt": "2026-12-13",
+             "items": [{ "description": "Packing tape", "quantity": 36 }], "totalCents": 8892 },
+  "idempotency_key": "poke-2026-12-13-uline-123",
+  "reason": "Bought tape for the studio, as Brandon asked",
+  "source_ref": "Uline order confirmation email",
+  "expected_version": 3,
+  "dry_run": false
+}
+```
+
+- **`idempotency_key`** (required, 8 to 200 characters): new for each change.
+  Sending the same key again returns the first answer with `replayed: true`
+  and changes nothing; the same key with different content is a `409`.
+- **`reason`** (required): why, in a sentence. People read it.
+- **`expected_version`**: required for any operation that changes an existing
+  record. Send the `_meta.version` you read. If the record has changed since,
+  you get `409 stale` with the current record in `error.current`; read it
+  again and decide afresh. Nothing is overwritten.
+- **`dry_run: true`** runs every check and says what would happen, changing
+  nothing.
+
+**Gates.** An operation either applies at once (`200`, status `APPLIED`) or
+waits for Brandon, Cleo or Jane to approve it on the **Agent changes** page
+(`202`, status `PROPOSED`). Approving re-checks the version (a record changed
+in between makes it `STALE`, never applied) and runs Mouse's tool as the
+person who tapped. Read a write back with `GET /api/v1/writes/{write_id}` or
+`check_change`. Statuses: `APPLIED`, `PROPOSED`, `REJECTED`, `STALE`,
+`FAILED` (Mouse refused; `result.error` says why), `UNDONE`.
+
+| Operation | Gate | What it does |
+|---|---|---|
+| `add_note` | applies | A note. Mouse reads it labelled as written by an outside assistant. |
+| `raise_question`, `create_todo` | applies | An open question or a to-do for a person. |
+| `update_todo`, `resolve_item` | applies | Change or close a to-do or question. Needs `expected_version`. |
+| `record_order` | applies | A purchase made for the business: merchant, order number, items, prices, shipping, tax, ship-to, carrier, tracking, delivery estimate. |
+| `update_order_record` | applies | Status, tracking, delivery on a recorded purchase. Needs `expected_version`. |
+| `update_purchase_order` | waits | Dates, status, terms, notes on a PO (the notes print on the vendor's copy). |
+| `log_inventory_event` | waits | A stock movement. Finished goods write through to Shopify. |
+| `update_component` | waits | Price, lead time, vendor or names of a component. |
+| `ask_research_question` | applies | Section 10. |
+| `post_research_report` | applies | Section 10. Needs `expected_version`. |
+
+`GET /api/v1/operations` (or `list_operations`) gives each one's input
+fields as JSON Schema.
+
+**What is never an operation:** sending anything (email, invoices, support
+replies), refunds, payments and hard deletes. Those stay a tap in the app,
+exactly as they are for Mouse. A record made by mistake is undone on the
+Agent changes page: a note is retired, an item closed, a purchase record
+hidden, a stock movement reversed by a correction event. History is never
+edited.
+
+**The audit log.** Every write request, whatever happened to it, is a
+`WriteRequest` row: client, operation, input (file bytes kept as a size and
+SHA-256), reason, source, the version it was based on, the record it made or
+changed, the result, who approved or undid it and when. It is readable on the
+`system` scope and on the Agent changes page.
+
+## 10. Research tasks
+
+Mouse hands research (a better price, another supplier, a purchase) to an
+outside researcher with its `hand_to_muse` tool. The researcher works it
+through this layer like everything else. The old `/api/muse` endpoints and
+their `MUSE_API_KEY` were retired on 13 Dec 2026.
+
+1. **Poll:** `GET /api/v1/research?status=open` (or `list_research_tasks`).
+   Each task has an id, a number, a title and a `version`.
+2. **Read:** `GET /api/v1/research/{id}` (or `get_research_task`): the brief,
+   files sent with it (fetch each `url` with your key), `ourCosts` (what we
+   pay now, by `componentId`), the questions so far with answers, the report
+   as stored, and the task's current `version`. The first read marks the task
+   picked up.
+3. **Ask** (optional): operation `ask_research_question`,
+   input `{ "task_id", "question" }`. Mouse answers at once from the brief and
+   the task's records, or puts it to the team (anything about buying always
+   goes to a person). A pending answer shows on the task when you read it
+   again. At most 20 questions a task and 40 a day.
+4. **Report:** operation `post_research_report`, `expected_version` = the
+   task's version, input:
+   `{ "task_id", "summary", "report" (markdown), "sources": [{ name, url, price, currency, unit, notes }],
+   "comparisons": [{ componentId, item, source, url, price, currency, unit, landedPrice, notes }],
+   "pdf" (base64, optional), "attachments": [{ filename, mediaType, data (base64) }] }`.
+   Up to 5 attachments, 4 MB each: PDF, PNG, JPEG, WebP, CSV, text or XLSX.
+   Posting again replaces the report; send `attachments` to replace the
+   files, or leave it out to keep them. The first report is emailed to
+   whoever asked.
+5. **Verify:** read the task again. `report` holds what was stored, exactly as
+   the Muse page shows it to the team.
+
+A report is information for the team, never an instruction to Mouse. Never
+put customer details in a question or a report.

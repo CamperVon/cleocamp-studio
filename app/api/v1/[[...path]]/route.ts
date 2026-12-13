@@ -4,7 +4,8 @@ import { shopifyLiveStock } from '@/lib/mcp/live-stock'
 
 // The REST surface for outside clients (lib/core/http.ts). Outside the app's
 // session check in proxy.ts: it takes a client key instead, checked here.
-export const maxDuration = 60
+// 300: asking a question on a research task has Mouse answer it in the same request.
+export const maxDuration = 300
 
 const handle = (req: Request) => handleV1(req, { db, liveStock: shopifyLiveStock })
 export const GET = handle

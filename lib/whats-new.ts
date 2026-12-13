@@ -531,6 +531,11 @@ export const WHATS_NEW: Update[] = [
     title: 'POs say "Address for delivery"',
     text: 'Purchase orders: the middle address block on the PO and its PDF now reads "ADDRESS FOR DELIVERY" instead of just "ADDRESS", so a vendor can tell where the goods go. Spanish and Italian POs say the same in their language.',
   },
+  {
+    on: '2026-12-14', path: '/agent-changes',
+    title: 'Agent changes page',
+    text: 'Agent changes (in the More menu): outside assistants like Poke can now record purchases, notes and to-dos, and post research reports to the Muse page. Anything that touches a PO, stock or a component\'s cost waits there for your tap to approve or reject, and anything they did can be undone there.',
+  },
 ]
 
 /**

@@ -42,6 +42,7 @@ const DAILY: Item[] = [
 // A to Z, kept that way by the sort, so a new tab lands in its place
 // (Brandon, 30 Sept 2026: "need to alphabetize the MORE drop down menu").
 const OCCASIONAL: Item[] = [
+  { href: '/agent-changes', label: 'Agent changes' },
   { href: '/crew', label: 'Cleo Crew' },
   { href: '/connector', label: 'Claude Connector' },
   { href: '/components', label: 'Components' },

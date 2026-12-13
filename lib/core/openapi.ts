@@ -70,6 +70,24 @@ export function openApiSpec(origin: string) {
         },
       },
       '/summaries': { get: { summary: 'The calculated views', responses: { 200: { description: 'List' }, ...errors } } },
+      '/research': { get: { summary: 'Research tasks Mouse has handed out. Poll this.', parameters: [{ name: 'status', in: 'query', schema: { type: 'string', enum: ['open', 'reported', 'all'], default: 'open' } }], responses: { 200: { description: 'Tasks, each with its version' }, ...errors } } },
+      '/research/{id}': { get: { summary: 'One research task: brief, files, what we pay now by componentId, questions and answers, the report as stored, and its version (send it as expected_version with post_research_report). The first read marks it picked up.', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Task' }, ...errors } } },
+      '/research/{id}/files/{fileId}': { get: { summary: 'A file sent with the task or its report. Only files on that task.', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'fileId', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'The file' }, ...errors } } },
+      '/operations': { get: { summary: 'The write operations: what each does, its gate (APPLY now, or PROPOSE for a person to approve), and its input schema.', responses: { 200: { description: 'Operations' }, ...errors } } },
+      '/writes': {
+        post: {
+          summary: 'Make a change. Needs the write scope. The same idempotency_key returns the first result. A change to an existing record needs expected_version (the _meta.version you read). dry_run: true changes nothing.',
+          requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/WriteRequest' } } } },
+          responses: {
+            200: { description: 'Applied (or a replay, or a dry run)', content: { 'application/json': { schema: { $ref: '#/components/schemas/Write' } } } },
+            202: { description: 'Waiting for a person to approve', content: { 'application/json': { schema: { $ref: '#/components/schemas/Write' } } } },
+            409: { description: 'Stale version, or an idempotency_key reused with different content. error.current holds the record as it is now.' },
+            422: { description: 'Mouse refused it; result.error says why' },
+            ...errors,
+          },
+        },
+      },
+      '/writes/{id}': { get: { summary: 'One of your writes, to see whether a proposal was approved.', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Write', content: { 'application/json': { schema: { $ref: '#/components/schemas/Write' } } } }, ...errors } } },
       ...Object.fromEntries(Object.entries(SUMMARIES).map(([name, s]) => [`/summaries/${name}`, {
         get: {
           summary: s.description,
@@ -95,6 +113,21 @@ export function openApiSpec(origin: string) {
         },
         Record: { type: 'object', additionalProperties: true, properties: { _meta: { $ref: '#/components/schemas/Meta' } } },
         Page: { type: 'object', properties: { entity: { type: 'string' }, data: { type: 'array', items: { $ref: '#/components/schemas/Record' } }, has_more: { type: 'boolean' }, next_cursor: { type: ['string', 'null'] } } },
+        WriteRequest: {
+          type: 'object', required: ['operation', 'input', 'idempotency_key', 'reason'],
+          properties: {
+            operation: { type: 'string' }, input: { type: 'object' }, idempotency_key: { type: 'string', minLength: 8, maxLength: 200 },
+            reason: { type: 'string' }, source_ref: { type: 'string' }, expected_version: { type: 'integer' }, dry_run: { type: 'boolean' },
+          },
+        },
+        Write: {
+          type: 'object',
+          properties: {
+            write_id: { type: 'string' }, operation: { type: 'string' }, gate: { type: 'string', enum: ['APPLY', 'PROPOSE'] },
+            status: { type: 'string', enum: ['APPLIED', 'PROPOSED', 'REJECTED', 'STALE', 'FAILED', 'UNDONE'] }, message: { type: 'string' },
+            result: {}, replayed: { type: 'boolean' }, dry_run: { type: 'boolean' },
+          },
+        },
         Changes: {
           type: 'object',
           properties: {

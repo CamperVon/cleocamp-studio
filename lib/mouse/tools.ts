@@ -1229,7 +1229,7 @@ export const TOOLS: Record<string, Tool> = {
         const n = await db.storedFile.count({ where: { id: { in: fileIds }, url: null } })
         if (n !== fileIds.length) return { handed: false, error: 'One of those is not a file in Files (or is a kept link, which never goes to Muse). Nothing was sent.' }
       }
-      const t = await db.museTask.create({
+      const t = await db.researchTask.create({
         data: { title, brief, records: records as never, fileIds, requestedById: currentActor() },
         select: { id: true, number: true },
       })
@@ -1249,11 +1249,11 @@ export const TOOLS: Record<string, Tool> = {
     },
     run: async (i) => {
       if (!i.id) {
-        const list = await db.museTask.findMany({ orderBy: { createdAt: 'desc' }, take: 20, select: { id: true, number: true, title: true, status: true, createdAt: true, reportedAt: true, summary: true } })
+        const list = await db.researchTask.findMany({ orderBy: { createdAt: 'desc' }, take: 20, select: { id: true, number: true, title: true, status: true, createdAt: true, reportedAt: true, summary: true } })
         return { tasks: list }
       }
       const key = String(i.id).replace(/^task\s*/i, '')
-      const t = await db.museTask.findFirst({ where: /^\d+$/.test(key) ? { number: Number(key) } : { id: key }, include: { questions: { orderBy: { createdAt: 'asc' } } } })
+      const t = await db.researchTask.findFirst({ where: /^\d+$/.test(key) ? { number: Number(key) } : { id: key }, include: { questions: { orderBy: { createdAt: 'asc' } } } })
       if (!t) return { error: `No Muse task "${i.id}".` }
       const { settleTeamAnswers } = await import('@/lib/muse')
       const s = await settleTeamAnswers(t)
@@ -1281,11 +1281,11 @@ export const TOOLS: Record<string, Tool> = {
       const key = String(i.id ?? '').replace(/^task\s*/i, '')
       const note = String(i.note ?? '').trim()
       if (!note) return { error: 'Say what Muse should do next.' }
-      const t = await db.museTask.findFirst({ where: /^\d+$/.test(key) ? { number: Number(key) } : { id: key }, select: { id: true, number: true, status: true, brief: true } })
+      const t = await db.researchTask.findFirst({ where: /^\d+$/.test(key) ? { number: Number(key) } : { id: key }, select: { id: true, number: true, status: true, brief: true } })
       if (!t) return { error: `No Muse task "${i.id}".` }
       if (t.status === 'CANCELLED') return { error: `Task ${t.number} was cancelled. Hand Muse a new one instead.` }
       const day = new Date().toLocaleDateString('en-US', { timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric', year: 'numeric' })
-      await db.museTask.update({ where: { id: t.id }, data: { status: 'OPEN', closedAt: null, brief: `${t.brief}\n\n## Follow-up, ${day}\n${note}` } })
+      await db.researchTask.update({ where: { id: t.id }, data: { status: 'OPEN', closedAt: null, brief: `${t.brief}\n\n## Follow-up, ${day}\n${note}` } })
       return { task: t.number, reopened: true, tellTheUser: `Sent task ${t.number} back to Muse. It will pick it up on its next check.` }
     },
   },
@@ -1298,10 +1298,10 @@ export const TOOLS: Record<string, Tool> = {
     },
     run: async (i) => {
       const key = String(i.id ?? '').replace(/^task\s*/i, '')
-      const t = await db.museTask.findFirst({ where: /^\d+$/.test(key) ? { number: Number(key) } : { id: key }, select: { id: true, number: true, status: true } })
+      const t = await db.researchTask.findFirst({ where: /^\d+$/.test(key) ? { number: Number(key) } : { id: key }, select: { id: true, number: true, status: true } })
       if (!t) return { error: `No Muse task "${i.id}".` }
       const status = i.cancel === true ? 'CANCELLED' : 'CLOSED'
-      await db.museTask.update({ where: { id: t.id }, data: { status, closedAt: new Date() } })
+      await db.researchTask.update({ where: { id: t.id }, data: { status, closedAt: new Date() } })
       return { task: t.number, status }
     },
   },
