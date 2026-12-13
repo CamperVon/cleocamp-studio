@@ -44,6 +44,10 @@ export async function proxy(req: NextRequest) {
     // The consent page checks the session itself, so that a sign-in can
     // return to it with the whole request (this redirect keeps only the path).
     pathname === '/api/mcp' ||
+    // The REST surface for outside clients (lib/core/http.ts): a client key,
+    // checked in the route on every call.
+    pathname === '/api/v1' ||
+    pathname.startsWith('/api/v1/') ||
     pathname.startsWith('/.well-known/oauth-') ||
     pathname === '/api/oauth/register' ||
     pathname === '/api/oauth/token' ||

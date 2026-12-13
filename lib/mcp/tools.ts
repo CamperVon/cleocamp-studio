@@ -28,7 +28,11 @@ export class ToolError extends Error {
  * nothing about customers, stores or the team's opinions (MUSE_TOOLS).
  */
 export type ToolContext = {
-  audience: 'claude' | 'muse'
+  /** agent: a client holding its own key (lib/core/auth.ts), reading by its scopes. */
+  audience: 'claude' | 'muse' | 'agent'
+  /** For audience agent: the client and what it may read. */
+  clientId?: string
+  scopes?: readonly string[]
   liveStock?: LiveStock
   /** Who approved the connection (a personal sign-in), or null for the shared password or Muse. */
   personId?: string | null
