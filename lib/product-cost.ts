@@ -94,9 +94,10 @@ export function costSummary(costs: VariantCost[]): { lowCents: number; highCents
 }
 
 /** Every product's cost per variant, read in two queries. */
-export async function productCosts(): Promise<Map<string, VariantCost[]>> {
+/** `client` is the app's database by default; lib/core passes its READ ONLY transaction. */
+export async function productCosts(client: Pick<typeof db, 'product' | 'purchaseOrderLine'> = db): Promise<Map<string, VariantCost[]>> {
   const [products, poLines] = await Promise.all([
-    db.product.findMany({
+    client.product.findMany({
       select: {
         id: true,
         variants: { select: { id: true, size: true, colorway: { select: { customerName: true } } } },
@@ -113,7 +114,7 @@ export async function productCosts(): Promise<Map<string, VariantCost[]>> {
         },
       },
     }),
-    db.purchaseOrderLine.findMany({
+    client.purchaseOrderLine.findMany({
       where: { productVariantId: { not: null }, unitCostCents: { not: null }, purchaseOrder: { status: { in: ['SENT', 'PARTIALLY_RECEIVED', 'RECEIVED'] } } },
       select: {
         productVariantId: true, unitCostCents: true,

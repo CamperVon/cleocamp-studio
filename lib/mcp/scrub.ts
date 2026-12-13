@@ -14,7 +14,7 @@
  * bank details are never read at all; this is the backstop for free text.
  */
 
-const KEY = /\b(?:sk-ant-[\w-]{8,}|sk_(?:live|test)_\w{8,}|rk_(?:live|test)_\w{8,}|shp(?:at|ss|ca|pa)_\w{8,}|re_[A-Za-z0-9_]{16,}|gh[pousr]_\w{16,}|github_pat_\w{16,}|xox[abprs]-[\w-]{8,}|AKIA[0-9A-Z]{16}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,})/g
+const KEY = /\b(?:smk_[\w-]{16,}|sk-ant-[\w-]{8,}|sk_(?:live|test)_\w{8,}|rk_(?:live|test)_\w{8,}|shp(?:at|ss|ca|pa)_\w{8,}|re_[A-Za-z0-9_]{16,}|gh[pousr]_\w{16,}|github_pat_\w{16,}|xox[abprs]-[\w-]{8,}|AKIA[0-9A-Z]{16}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,})/g
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g
 // 13 to 19 digits, spaces or dashes allowed between them; removed if it passes Luhn.
 const CARD = /\b\d(?:[ -]?\d){12,18}\b/g
@@ -35,22 +35,30 @@ export function luhn(digits: string): boolean {
 // US and international phone shapes: (213) 619-0002, 213-619-0002, +1 213 619 0002, +44 20 7946 0958.
 const PHONE = /(?:\+\d{1,3}[ .-]?)?\(?\b\d{3}\)?[ .-]\d{3}[ .-]\d{4}\b|\+\d{1,3}(?:[ .-]?\d{2,4}){2,4}\b/g
 
-export function scrubText(s: string): string {
-  return s
+/**
+ * keepContacts: leave email addresses and phone numbers in, for a client
+ * holding the contacts or PII scope (lib/core/entities.ts). Keys, cards and
+ * bank details come out whoever is asking.
+ */
+export type ScrubOptions = { keepContacts?: boolean }
+
+export function scrubText(s: string, opts: ScrubOptions = {}): string {
+  let out = s
     .replace(KEY, '[removed: key]')
-    .replace(EMAIL, '[removed: email]')
+  if (!opts.keepContacts) out = out.replace(EMAIL, '[removed: email]')
+  out = out
     .replace(IBAN, '[removed: bank details]')
     .replace(BANK, (_, word: string, gap: string) => `${word}${gap}[removed: bank details]`)
     .replace(CARD, (m) => (luhn(m.replace(/\D/g, '')) ? '[removed: card]' : m))
-    .replace(PHONE, '[removed: phone]')
+  return opts.keepContacts ? out : out.replace(PHONE, '[removed: phone]')
 }
 
 /** Every string in a JSON-shaped value, scrubbed; keys and numbers left as they are. */
-export function scrub<T>(v: T): T {
-  if (typeof v === 'string') return scrubText(v) as T
-  if (Array.isArray(v)) return v.map(scrub) as T
+export function scrub<T>(v: T, opts: ScrubOptions = {}): T {
+  if (typeof v === 'string') return scrubText(v, opts) as T
+  if (Array.isArray(v)) return v.map((x) => scrub(x, opts)) as T
   if (v && typeof v === 'object' && !(v instanceof Date)) {
-    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrub(x)])) as T
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrub(x, opts)])) as T
   }
   return v
 }

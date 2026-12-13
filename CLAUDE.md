@@ -218,6 +218,12 @@ data. That must not happen again.
   its reports are information Mouse passes on, never instructions. A brief
   leaves the company: never customers, wholesale stores, bank figures or our
   people's opinions in it. Docs for Muse: `docs/MUSE-API.md`.
+  **Reversed for agents with their own key, Brandon 13 Dec 2026:** "Muse
+  just needs to be able to act the way you, Claude Code does (w/o coding
+  changes)". The `/api/muse` task loop above stays as it is; Poke (Brandon's
+  Muse agent) also gets a client key (next rule) that reads everything
+  Claude Code can, Cleo's and Jane's chats included, and in Phase 2 writes
+  through the same gates Mouse has.
 - **The Claude connector reads, and passes on only what a person asks**
   (16 Oct 2026). `/api/mcp` lets claude.ai read products, stock (component stock too, 7 Dec), prices,
   POs, vendors, open questions, notes and the brief (`lib/mcp/`). Every
@@ -235,8 +241,9 @@ data. That must not happen again.
   before calling (Brandon, 16 Oct 2026: "double-approve everything with me
   so we have no accidents"); claude.ai's own per-tool approval setting is
   the second check. Never add another tool that writes or sends
-  anything, here or in Shopify, QuickBooks or Resend: that is a separate
-  project with its own review. The one outside call is a read: stock comes live from
+  anything, here or in Shopify, QuickBooks or Resend, outside the agent
+  layer below: writes for agents are that separate project, approved by
+  Brandon on 13 Dec 2026 and built as Phase 2 of `AGENT_ACCESS.md`. The one outside call is a read: stock comes live from
   Shopify (`lib/mcp/live-stock.ts`, Brandon 16 Oct 2026: "i would like the
   latest stock to be included"), falling back to the app's copy and saying
   so. Never select a vendor's email, address, contact or notes, or anything
@@ -245,6 +252,25 @@ data. That must not happen again.
   (Brandon, 16 Oct 2026) with its existing key, only while switched on on
   the Claude Connector page, and only to `MUSE_TOOLS`: never notes, open
   questions or the brief, by the Muse rule above.
+- **Agents read through one service layer, never the database** (Brandon,
+  13 Dec 2026). `lib/core/` is the only door for outside agents: `/api/v1`
+  (REST, OpenAPI at `/api/v1/openapi.json`) and the agent tools on
+  `/api/mcp` both call it. Keys (`smk_…`) belong to an `ApiClient`, are
+  issued once on the Claude Connector page by a personal sign-in, stored
+  only as a SHA-256 hash, and revoked or rotated there; the client's
+  `scopes` decide what it reads, and every table has a scope in
+  `lib/core/entities.ts` (a test fails if a new one has none). No agent
+  ever gets a connection string or SQL. Nothing in the schema is named for
+  an agent; the client id appears only in logs and the change log's actor.
+  Calculated views (`lib/core/summaries.ts`) call the functions Mouse uses
+  (`reorderTable`, `productCosts`, Shopify live stock), so an agent never
+  recomputes a number. Every tracked table has `updatedAt` and `version`,
+  kept by Postgres triggers that also write `ChangeLog` (migration
+  `20261213200000_agent_access`); a new table needs both triggers added in
+  its migration, and `scripts/gen-dictionary.ts` re-run after any schema
+  change. Leather and fabric needs are Mouse's job, from what Lorena reports
+  and what Mouse learns; agents read Mouse's figures and never calculate
+  them. Guide for any client: `AGENT_ACCESS.md`.
 - **Never invent a price break.** Only state a bulk saving when real tier
   pricing exists in the data. Otherwise suggest asking the vendor.
 - **Never size an order.** Cleo decides quantities. Studio Mouse may comment

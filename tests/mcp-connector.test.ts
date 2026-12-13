@@ -291,7 +291,7 @@ test('the scrubber removes cards, bank details, keys, emails and phones', () => 
 
 test('the call log holds no arguments or answers', async () => {
   const cols = Object.keys(await db.mcpCall.findFirstOrThrow())
-  assert.deepEqual(cols.sort(), ['clientId', 'createdAt', 'durationMs', 'errorKind', 'id', 'ok', 'personId', 'tool'])
+  assert.deepEqual(cols.sort(), ['clientId', 'createdAt', 'durationMs', 'errorKind', 'id', 'ok', 'personId', 'surface', 'tool'])
 })
 
 // ---- OAuth: registration, consent, tokens, and the endpoint's door ----

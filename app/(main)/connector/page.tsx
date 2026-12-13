@@ -4,7 +4,8 @@ import { FROM_CLAUDE_TITLE } from '@/lib/mcp/tell'
 import { museKey } from '@/lib/muse'
 import { PageChat } from '@/app/ui/page-chat'
 import { recentTold, replyQuote, SHOWN_DAYS } from '@/lib/mcp/told-view'
-import { disconnect, setMuse } from './actions'
+import { disconnect, revokeKey, setClientActive, setMuse } from './actions'
+import { IssueKey } from './issue-key'
 
 export const dynamic = 'force-dynamic'
 
@@ -17,7 +18,7 @@ const when = (d: Date) => d.toLocaleString('en-US', { timeZone: 'America/Los_Ang
  */
 export default async function Connector() {
   const now = new Date()
-  const [live, calls, people, muse, told] = await Promise.all([
+  const [live, calls, people, muse, told, clients] = await Promise.all([
     // Connected = holds a refresh token that is unspent, unrevoked and unexpired.
     db.mcpGrant.findMany({
       where: { kind: 'refresh', usedAt: null, revokedAt: null, expiresAt: { gt: now } },
@@ -29,6 +30,8 @@ export default async function Connector() {
     db.mcpClient.findUnique({ where: { id: 'muse' }, select: { createdAt: true } }),
     // What Claude chats told Mouse (tell_mouse), and what Mouse said back.
     db.chatMessage.findMany({ where: { thread: { title: FROM_CLAUDE_TITLE } }, orderBy: { createdAt: 'desc' }, take: 200, select: { id: true, threadId: true, role: true, content: true, createdAt: true } }),
+    // Outside clients with their own keys (lib/core/auth.ts).
+    db.apiClient.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true, scopes: true, active: true, rateLimitPerMinute: true, keys: { where: { revokedAt: null }, orderBy: { createdAt: 'desc' }, select: { id: true, prefix: true, createdAt: true, createdById: true, lastUsedAt: true } } } }),
   ])
   // Shape only, never the value (CLAUDE.md §2).
   const museKeySet = museKey().length >= 32
@@ -86,6 +89,44 @@ export default async function Connector() {
           {recent.hidden ? <p className="px-4 pb-3 text-xs text-muted sm:px-5">{recent.hidden} older {recent.hidden === 1 ? 'message' : 'messages'} not shown. Mouse still has them.</p> : null}
         </Fold>
       </Card>
+      <Card title={`Agents with their own key (${clients.length})`}>
+        <p className="px-4 pt-3 text-xs text-muted sm:px-5">They read Studio Mouse through /api/v1 or /api/mcp with a key issued here, by what each is allowed to see. Nothing they do changes a record yet. Switching one off, or revoking its key, touches no one else: Mouse and the app never use a key.</p>
+        <ul className="divide-y divide-line">
+          {clients.map((c) => (
+            <li key={c.id} className="px-4 py-3 text-sm sm:px-5">
+              <Fold summary={
+                <span className="flex items-center justify-between gap-3">
+                  <span className="font-medium">{c.name}</span>
+                  <span className="text-xs text-muted">{c.active ? `${c.keys.length} live ${c.keys.length === 1 ? 'key' : 'keys'}` : <span className="text-warn">switched off</span>}</span>
+                </span>
+              }>
+                <div className="space-y-3 px-4 pb-3 sm:px-5">
+                  <p className="text-xs text-muted">Can read: {c.scopes.join(', ')} · up to {c.rateLimitPerMinute} calls a minute</p>
+                  {c.keys.length ? (
+                    <ul className="space-y-1.5">
+                      {c.keys.map((k) => (
+                        <li key={k.id} className="flex items-center justify-between gap-3 text-xs">
+                          <span><span className="font-mono">{k.prefix}…</span> <span className="text-muted">issued {when(k.createdAt)}{k.createdById && who.get(k.createdById) ? ` by ${who.get(k.createdById)}` : ''} · {k.lastUsedAt ? `last used ${when(k.lastUsedAt)}` : 'not used yet'}</span></span>
+                          <form action={revokeKey}><input type="hidden" name="keyId" value={k.id} /><button type="submit" className="rounded-lg border border-line px-2.5 py-1 text-xs">Revoke</button></form>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : <p className="text-xs text-muted">No key yet.</p>}
+                  <div className="flex flex-wrap items-start gap-2">
+                    <IssueKey clientId={c.id} />
+                    <form action={setClientActive}>
+                      <input type="hidden" name="clientId" value={c.id} />
+                      <input type="hidden" name="on" value={c.active ? '0' : '1'} />
+                      <button type="submit" className="rounded-lg border border-line px-3 py-1.5 text-xs">{c.active ? 'Switch off' : 'Switch on'}</button>
+                    </form>
+                  </div>
+                  <p className="text-xs text-muted">To change a key, issue a new one, put it in place, then revoke the old one.</p>
+                </div>
+              </Fold>
+            </li>
+          ))}
+        </ul>
+      </Card>
       <Card title="Muse">
         <div className="flex items-center justify-between gap-3 px-4 py-3 text-sm sm:px-5">
           <span>
@@ -109,7 +150,7 @@ export default async function Connector() {
             <ul className="divide-y divide-line">
               {calls.map((c) => (
                 <li key={c.id} className="flex items-baseline justify-between gap-3 px-4 py-2 text-sm sm:px-5">
-                  <span className="font-mono text-xs">{c.tool}{c.clientId === 'muse' ? <span className="font-sans text-muted"> · Muse</span> : null}</span>
+                  <span className="font-mono text-xs">{c.tool}{c.clientId === 'muse' ? <span className="font-sans text-muted"> · Muse</span> : clients.some((x) => x.id === c.clientId) ? <span className="font-sans text-muted"> · {clients.find((x) => x.id === c.clientId)!.name}</span> : null}</span>
                   <span className="text-xs text-muted">
                     {c.ok ? 'ok' : <span className="text-warn">{c.errorKind ?? 'failed'}</span>} · {c.durationMs} ms · {when(c.createdAt)}
                   </span>

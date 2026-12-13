@@ -521,6 +521,11 @@ export const WHATS_NEW: Update[] = [
     title: 'Mouse reads emailed invoices',
     text: 'Mouse can now open the PDF on an email in her inbox, like a supplier\'s invoice, and read the figures off it herself. When a delivery comes in against a PO she made, she logs the PO amounts straight away and then corrects them from the invoice, instead of asking you to type them in.',
   },
+  {
+    on: '2026-12-13', path: '/connector',
+    title: 'Agent keys on Claude Connector',
+    text: 'Claude Connector page: a new card, Agents with their own key, lets you issue a key to an outside assistant like Poke so it can read Mouse\'s records. The key shows once, to paste into that assistant\'s vault. You can revoke a key or switch an assistant off there at any time. Nothing else in the app changes.',
+  },
 ]
 
 /**

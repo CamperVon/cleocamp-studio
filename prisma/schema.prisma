@@ -67,6 +67,11 @@ model Person {
   eventsCreated InventoryEvent[] @relation("EventCreatedBy")
   itemsCreated  ActionItem[]     @relation("ItemCreatedBy")
   itemsAssigned ActionItem[]     @relation("ItemAssignedTo")
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
 }
 
 /// One location today: the studio. Everything is here.
@@ -83,6 +88,11 @@ model Location {
   variants ProductVariant[]
   events   InventoryEvent[]
   stock    ComponentLocationStock[]
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -142,6 +152,11 @@ model Vendor {
   heldStock      ComponentLocationStock[]
   eventsHere     InventoryEvent[]         @relation("EventAtVendor")
 
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
+
   @@index([active, role])
 }
 
@@ -195,6 +210,11 @@ model Product {
   kitParts       KitPart[]        @relation("KitParent")
   partOfKits     KitPart[]        @relation("KitPart")
 
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
+
   @@index([status])
   @@index([styleId])
 }
@@ -218,6 +238,11 @@ model Colorway {
 
   product  Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
   variants ProductVariant[]
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
 
   @@unique([productId, customerName])
   @@index([active])
@@ -276,6 +301,11 @@ model ProductVariant {
   snapshots    SalesSnapshot[]
   poLines      PurchaseOrderLine[]
   stylistStock StylistStockEvent[]
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
 
   @@index([productId])
 }
@@ -353,6 +383,11 @@ model Component {
   poLines       PurchaseOrderLine[]
   forecasts     ForecastResult[]
 
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
+
   @@index([active, category])
 }
 
@@ -378,6 +413,9 @@ model ComponentLocationStock {
   component Component @relation(fields: [componentId], references: [id], onDelete: Cascade)
   location  Location? @relation(fields: [locationId], references: [id])
   atVendor  Vendor?   @relation(fields: [atVendorId], references: [id])
+
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version Int @default(1)
 
   @@unique([componentId, locationId])
   @@unique([componentId, atVendorId])
@@ -411,6 +449,11 @@ model BomLine {
   // One line per component per size and colour (Brandon, 7 Oct 2026: the
   // Bean Bag takes 3.44 sq ft Petite, 4.48 Medium). In the database the
   // index is NULLS NOT DISTINCT, so two all-variants lines still clash.
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
+
   @@unique([parentProductId, componentId, size, colorway])
   @@unique([parentComponentId, componentId])
 }
@@ -474,6 +517,11 @@ model PendingReceipt {
   usedAt           DateTime?
   usedEventId      String?
 
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
+
   @@index([turnId])
 }
 
@@ -525,6 +573,11 @@ model InventoryEvent {
   corrects       InventoryEvent?  @relation("Corrections", fields: [correctsEventId], references: [id])
   correctedBy    InventoryEvent[] @relation("Corrections")
 
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
+
   @@index([componentId, createdAt])
   @@index([productVariantId, createdAt])
   @@index([type, createdAt])
@@ -572,6 +625,11 @@ model ProductionRun {
   lines   ProductionRunLine[]
   costs   ProductionRunCost[]
 
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
+
   @@index([status])
 }
 
@@ -584,6 +642,11 @@ model ProductionRunLine {
 
   run     ProductionRun  @relation(fields: [runId], references: [id], onDelete: Cascade)
   variant ProductVariant @relation(fields: [productVariantId], references: [id])
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
 }
 
 /// Runs carry flat costs as well as per-unit costs — cutting setup, transport
@@ -599,6 +662,11 @@ model ProductionRunCost {
   amountCents Int
 
   run ProductionRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -686,6 +754,11 @@ model PurchaseOrder {
   forProduct Product?            @relation(fields: [forProductId], references: [id])
   lines      PurchaseOrderLine[]
 
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
+
   @@index([status])
 }
 
@@ -751,6 +824,11 @@ model PurchaseOrderLine {
   component      Component?      @relation(fields: [componentId], references: [id])
   productVariant ProductVariant? @relation(fields: [productVariantId], references: [id])
   pattern        Pattern?        @relation(fields: [patternId], references: [id], onDelete: SetNull)
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -831,6 +909,11 @@ model ActionItem {
   assignedTo Person? @relation("ItemAssignedTo", fields: [assignedToId], references: [id])
   alerts     Alert[]
 
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
+
   @@index([resolved, dueDate])
   @@index([kind, resolved])
 }
@@ -856,6 +939,11 @@ model Alert {
   createdAt           DateTime      @default(now())
 
   relatedActionItem ActionItem? @relation(fields: [relatedActionItemId], references: [id])
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
 
   @@index([resolved, createdAt])
 }
@@ -883,6 +971,11 @@ model Note {
   /// stop being loaded at all. The row stays either way.
   supersededAt DateTime?
 
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
+
   @@index([entityType, entityId])
   @@index([supersededAt])
 }
@@ -907,6 +1000,11 @@ model ChatThread {
   createdAt DateTime      @default(now())
   messages  ChatMessage[]
 
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
+
   @@index([personId])
 }
 
@@ -926,6 +1024,11 @@ model ChatMessage {
   thread      ChatThread       @relation(fields: [threadId], references: [id], onDelete: Cascade)
   events      InventoryEvent[]
   attachments ChatAttachment[]
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
 
   @@index([threadId, createdAt])
 }
@@ -949,6 +1052,11 @@ model ChatAttachment {
   createdAt     DateTime @default(now())
 
   message ChatMessage @relation(fields: [chatMessageId], references: [id], onDelete: Cascade)
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
 
   @@index([chatMessageId])
 }
@@ -1002,6 +1110,9 @@ model NotificationSettings {
   /// mail does not need a deploy.
   forwardInboundTo      String?
   updatedAt             DateTime @updatedAt
+
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version Int @default(1)
 }
 
 /// One row, id "singleton". The parts of a printed document that are
@@ -1037,6 +1148,9 @@ model DocumentDefaults {
   /// the new SKU only. Sent POs are not affected: they show their snapshot.
   skuDisplayMode String   @default("transition")
   updatedAt      DateTime @updatedAt
+
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version Int @default(1)
 }
 
 /// One row, id "singleton". Set at the end of every real syncShopify() call
@@ -1062,6 +1176,11 @@ model SalesSnapshot {
 
   variant ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Cascade)
 
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
+
   @@unique([productVariantId, date, source])
   @@index([date])
 }
@@ -1082,6 +1201,11 @@ model ForecastResult {
   product   Product?        @relation(fields: [productId], references: [id], onDelete: Cascade)
   component Component?      @relation(fields: [componentId], references: [id], onDelete: Cascade)
   events    CalendarEvent[]
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
 
   @@index([computedAt])
 }
@@ -1125,6 +1249,11 @@ model CalendarEvent {
   forecastResult ForecastResult? @relation(fields: [forecastResultId], references: [id], onDelete: SetNull)
   product        Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
 
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
+
   @@index([date])
   @@index([productId])
 }
@@ -1136,6 +1265,11 @@ model FileLink {
   category  String?
   sortOrder Int      @default(0)
   createdAt DateTime @default(now())
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
 
   @@index([category, sortOrder])
 }
@@ -1173,6 +1307,11 @@ model InboundEmail {
   answeredAt  DateTime?
   createdAt   DateTime  @default(now())
 
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
+
   @@index([processedAt, receivedAt])
 }
 
@@ -1193,6 +1332,11 @@ model DailyBrief {
   overnight String?
 
   createdAt DateTime @default(now())
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
 }
 
 /// The QuickBooks connection.
@@ -1228,6 +1372,11 @@ model FinancialSnapshot {
   expensesMtdCents BigInt?
   raw              Json?
   createdAt        DateTime @default(now())
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
 }
 
 /// Every message Studio Mouse has sent on the company's behalf.
@@ -1244,6 +1393,11 @@ model SentEmail {
   sentBy    String? // who asked for it
   resendId  String?
   createdAt DateTime @default(now())
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
 
   @@index([createdAt])
 }
@@ -1263,6 +1417,11 @@ model DigestSend {
   recipients  String
   subject     String?
   sentAt      DateTime   @default(now())
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
 
   @@unique([kind, sentForDate])
 }
@@ -1299,6 +1458,11 @@ model WholesaleAccount {
 
   shipments WholesaleShipment[]
 
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
+
   @@index([active])
 }
 
@@ -1321,6 +1485,11 @@ model WholesaleShipment {
   account WholesaleAccount        @relation(fields: [accountId], references: [id])
   lines   WholesaleShipmentLine[]
 
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
+
   @@index([accountId, sentAt])
 }
 
@@ -1341,6 +1510,11 @@ model WholesaleShipmentLine {
   soldAt         DateTime?
 
   shipment WholesaleShipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
 
   @@index([shipmentId])
 }
@@ -1444,6 +1618,9 @@ model SupportCase {
   updatedAt         DateTime         @updatedAt
   messages          SupportMessage[]
 
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version Int @default(1)
+
   @@index([status, urgency])
   @@index([customerEmail])
 }
@@ -1471,6 +1648,11 @@ model SupportMessage {
   emailedTo      String?
   createdAt      DateTime         @default(now())
   case           SupportCase      @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
 
   @@index([caseId, createdAt])
 }
@@ -1515,6 +1697,11 @@ model Stylist {
 
   pulls    StylistPull[]
   requests StylistRequest[]
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
 }
 
 /// Pieces lent to a stylist. Out on loan, not sold: the stock moves as
@@ -1540,6 +1727,11 @@ model StylistPull {
   stylist Stylist           @relation(fields: [stylistId], references: [id])
   lines   StylistPullLine[]
 
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
+
   @@index([stylistId, sentAt])
 }
 
@@ -1558,6 +1750,11 @@ model StylistPullLine {
   fromStylistQty   Int       @default(0)
 
   pull StylistPull @relation(fields: [pullId], references: [id], onDelete: Cascade)
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
 
   @@index([pullId])
 }
@@ -1590,6 +1787,11 @@ model StylistRequest {
 
   stylist Stylist @relation(fields: [stylistId], references: [id])
 
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
+
   @@index([status])
 }
 
@@ -1610,6 +1812,11 @@ model StylistStockEvent {
   createdAt        DateTime @default(now())
 
   productVariant ProductVariant @relation(fields: [productVariantId], references: [id])
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
 
   @@index([productVariantId])
   @@index([pullId])
@@ -1652,6 +1859,9 @@ model LineSheetRow {
   updatedAt      DateTime @updatedAt
   createdAt      DateTime @default(now())
 
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version Int @default(1)
+
   @@index([position])
 }
 
@@ -1666,6 +1876,9 @@ model LineSheetMeta {
   contact   String
   footnote  String
   updatedAt DateTime @updatedAt
+
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version Int @default(1)
 }
 
 /// A Shopify customer, as the nightly pass last saw them. Brandon, 30 Sept
@@ -1705,6 +1918,9 @@ model Customer {
   pinnedAt           DateTime?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
+
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version Int @default(1)
 
   @@index([orderCount])
   @@index([totalSpentCents])
@@ -1749,6 +1965,9 @@ model Contact {
   createdAt DateTime      @default(now())
   updatedAt DateTime      @updatedAt
 
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version Int @default(1)
+
   @@index([circle, removedAt])
 }
 
@@ -1770,6 +1989,11 @@ model CustomerNotice {
   resendId  String?
   sentById  String?
   createdAt DateTime @default(now())
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
 
   @@unique([campaign, orderId])
   @@index([campaign])
@@ -1802,6 +2026,11 @@ model MouseIssue {
   fixNote    String?
   createdAt  DateTime  @default(now())
 
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
+
   @@index([fixedAt, lastSeenAt])
 }
 
@@ -1828,6 +2057,11 @@ model StoredFile {
 
   links StoredFileLink[]
 
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
+
   @@index([createdAt])
 }
 
@@ -1842,6 +2076,11 @@ model StoredFileLink {
   createdAt DateTime @default(now())
 
   file StoredFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
 
   @@unique([fileId, kind, recordId])
   @@index([kind, recordId])
@@ -1881,6 +2120,11 @@ model MuseTask {
 
   questions MuseQuestion[]
 
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
+
   @@index([status, createdAt])
 }
 
@@ -1898,6 +2142,11 @@ model MuseQuestion {
   answeredAt   DateTime?
 
   task MuseTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
 
   @@index([taskId, createdAt])
 }
@@ -1935,6 +2184,9 @@ model Style {
 
   products Product[]
   patterns Pattern[]
+
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version Int @default(1)
 }
 
 /// A physical pattern for a style (Prompt 4, 16 Oct 2026). The Cleo Tee has
@@ -1960,6 +2212,9 @@ model Pattern {
 
   style Style               @relation(fields: [styleId], references: [id], onDelete: Restrict)
   lines PurchaseOrderLine[]
+
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version Int @default(1)
 
   @@index([styleId])
 }
@@ -1995,6 +2250,11 @@ model StyleCode {
   notes      String?
   createdAt  DateTime        @default(now())
 
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
+
   @@unique([type, code])
 }
 
@@ -2016,6 +2276,11 @@ model KitPart {
   parent Product @relation("KitParent", fields: [parentId], references: [id], onDelete: Cascade)
   part   Product @relation("KitPart", fields: [partId], references: [id])
 
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
+
   @@unique([parentId, partId])
 }
 
@@ -2032,6 +2297,11 @@ model TelnyxMessage {
   channel    String?
   signed     Boolean
   receivedAt DateTime @default(now())
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
 
   @@index([receivedAt])
 }
@@ -2068,6 +2338,11 @@ model McpClient {
   secretHash              String?
   createdAt               DateTime   @default(now())
   grants                  McpGrant[]
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
 }
 
 /// An authorization code, access token or refresh token for the connector,
@@ -2109,8 +2384,12 @@ model McpCall {
   durationMs Int
   clientId   String?
   personId   String?
+  /// Which door the call came through: "mcp" (/api/mcp) or "v1" (/api/v1).
+  /// Also what per-client rate limits are counted from.
+  surface    String   @default("mcp")
 
   @@index([createdAt])
+  @@index([clientId, createdAt])
 }
 
 /// Style numbers no longer in use, kept forever so they are still found and
@@ -2121,6 +2400,11 @@ model RetiredStyleNumber {
   replacedBy String?
   note       String?
   retiredAt  DateTime @default(now())
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
 }
 
 /// The five Cleo Camp Google Drive files edited most recently, for the top of
@@ -2139,4 +2423,77 @@ model DriveRecent {
   modifiedBy  String?
   position    Int
   refreshedAt DateTime @default(now())
+
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version   Int      @default(1)
+}
+
+// ─────────────────────────────────────────────────────────────
+// Agent access (13 Dec 2026). One way in for every outside client: the same
+// reads (lib/core/), whichever agent or tool is asking. Nothing here is named
+// for a particular agent; a client is a row.
+// ─────────────────────────────────────────────────────────────
+
+/// One outside client of the app's data: an agent, a script, another app.
+/// Revoking or switching off one client touches only its own keys; the app's
+/// own pages and Mouse never use a key.
+model ApiClient {
+  /// A short, stable name chosen when the client is set up ("poke").
+  id                 String   @id
+  name               String
+  /// What it may read: "read" (the business records), and separately
+  /// "contacts", "pii" (customers and support), "correspondence" (email and
+  /// texts), "chats" (conversations with Mouse) and "system" (app telemetry).
+  scopes             String[]
+  rateLimitPerMinute Int      @default(120)
+  active             Boolean  @default(true)
+  notes              String?
+  createdAt          DateTime @default(now())
+  /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
+  updatedAt          DateTime @default(now()) @updatedAt
+  /// Goes up by one on every change, so a writer can say which version it read (see ChangeLog).
+  version            Int      @default(1)
+  keys               ApiKey[]
+}
+
+/// A key a client presents as a bearer token. Only its SHA-256 hash is kept;
+/// the key itself is shown once, on the Connector page, to the person who
+/// issued it, and never stored, logged or sent anywhere.
+model ApiKey {
+  id          String    @id @default(cuid())
+  clientId    String
+  /// The first characters of the key, so a person can tell keys apart.
+  prefix      String
+  keyHash     String    @unique
+  createdById String?
+  createdAt   DateTime  @default(now())
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+  client      ApiClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId])
+}
+
+/// Every change to a tracked table, written by a database trigger whatever
+/// made the change (a page, Mouse, the nightly run, a script, an agent). This
+/// is the change feed: an agent keeping a copy asks for everything after the
+/// last seq it saw, and a deleted row shows up here as op DELETE.
+model ChangeLog {
+  seq     BigInt   @id @default(autoincrement())
+  /// The table (model) that changed.
+  entity  String
+  /// The changed row's id.
+  rowId   String
+  /// INSERT, UPDATE or DELETE.
+  op      String
+  at      DateTime @default(now())
+  /// Who made the change, when the writer said (e.g. "client:poke", "person:<id>"); null when it did not.
+  actor   String?
+  /// The row's version after the change; null for a delete.
+  version Int?
+
+  @@index([entity, rowId, seq])
+  @@index([at])
 }

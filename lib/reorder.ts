@@ -57,18 +57,19 @@ export function reorderRow(x: ReorderInput, today: Date, months: number[], windo
 }
 
 /** Rows for every variant of the products whose names contain any of `names`. */
-export async function reorderTable(names: string[], months: number[] = [3], windowDays = 365, today = new Date()) {
-  const products = await db.product.findMany({
+/** `client` is the app's database by default; lib/core passes its READ ONLY transaction. */
+export async function reorderTable(names: string[], months: number[] = [3], windowDays = 365, today = new Date(), client: Pick<typeof db, 'product' | 'salesSnapshot' | 'inventoryEvent' | 'purchaseOrderLine'> = db) {
+  const products = await client.product.findMany({
     where: { status: { in: ['ACTIVE', 'SAMPLING'] }, OR: names.map((n) => ({ name: { contains: n, mode: 'insensitive' as const } })), NOT: { name: { contains: '(part)' } } },
     select: { name: true, variants: { select: { id: true, size: true, onHandQty: true, colorway: { select: { customerName: true } } } } },
   })
   const ids = products.flatMap((p) => p.variants.map((v) => v.id))
   const since = new Date(today.getTime() - windowDays * DAY)
   const [firsts, sales, moves, lines] = await Promise.all([
-    db.salesSnapshot.groupBy({ by: ['productVariantId'], where: { productVariantId: { in: ids }, unitsSold: { gt: 0 } }, _min: { date: true } }),
-    db.salesSnapshot.findMany({ where: { productVariantId: { in: ids }, date: { gte: since } }, select: { productVariantId: true, date: true, unitsSold: true } }),
-    db.inventoryEvent.findMany({ where: { productVariantId: { in: ids }, createdAt: { gte: since }, type: { in: ['WHOLESALE_SHIPPED', 'GIFTED'] } }, select: { productVariantId: true, deltaQty: true } }),
-    db.purchaseOrderLine.findMany({
+    client.salesSnapshot.groupBy({ by: ['productVariantId'], where: { productVariantId: { in: ids }, unitsSold: { gt: 0 } }, _min: { date: true } }),
+    client.salesSnapshot.findMany({ where: { productVariantId: { in: ids }, date: { gte: since } }, select: { productVariantId: true, date: true, unitsSold: true } }),
+    client.inventoryEvent.findMany({ where: { productVariantId: { in: ids }, createdAt: { gte: since }, type: { in: ['WHOLESALE_SHIPPED', 'GIFTED'] } }, select: { productVariantId: true, deltaQty: true } }),
+    client.purchaseOrderLine.findMany({
       where: { productVariantId: { in: ids }, purchaseOrder: { status: { in: ['SENT', 'PARTIALLY_RECEIVED'] } } },
       select: { productVariantId: true, qtyOrdered: true, qtyReceived: true },
     }),

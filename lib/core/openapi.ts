@@ -1,0 +1,108 @@
+import { DICTIONARY, ruleFor } from '@/lib/core/entities'
+import { SUMMARIES } from '@/lib/core/summaries'
+
+/**
+ * The OpenAPI 3.1 document for /api/v1, built from the same registry the
+ * routes use, so it cannot drift from them. Served without a key at
+ * /api/v1/openapi.json: it names the tables and how to ask, and holds no data.
+ */
+export function openApiSpec(origin: string) {
+  const entities = DICTIONARY.models.filter((m) => ruleFor(m.name).scope !== 'never').map((m) => m.name)
+  const err = { $ref: '#/components/responses/Error' }
+  const errors = { 400: err, 401: err, 403: err, 404: err, 429: err }
+  const q = (name: string, description: string, schema: object = { type: 'string' }) => ({ name, in: 'query', required: false, description, schema })
+  const entityParam = { name: 'entity', in: 'path', required: true, description: 'A table name from /schema, any case.', schema: { type: 'string', enum: entities } }
+  const listParams = [
+    q('limit', 'Rows per page (1–500, default 100; export: up to 2000).', { type: 'integer' }),
+    q('cursor', 'next_cursor from the previous page.'),
+    q('updated_since', 'Only rows changed at or after this time (ISO 8601).', { type: 'string', format: 'date-time' }),
+    q('q', 'Words that must each appear in some text field (any case).'),
+    q('{field}', 'Any field: equals. Add __gte, __lte, __gt, __lt, __in (comma list), __contains (text) or __null (true/false), e.g. status__in=SENT,PARTIALLY_RECEIVED.'),
+  ]
+  return {
+    openapi: '3.1.0',
+    info: {
+      title: 'Studio Mouse API',
+      version: '1.0.0',
+      description:
+        'Read access to Cleo Camp\'s operating records for any client: agents, scripts, other apps. Same rules for every client. ' +
+        'Auth: "Authorization: Bearer smk_…", a key issued per client on the Connector page. Scopes decide which tables a key can read. ' +
+        'Every record carries _meta: id, updatedAt, version, updatedBy and source. Keep a copy in sync by exporting each table, then ' +
+        'polling /changes from the last seq you saw. See AGENT_ACCESS.md in the repository.',
+    },
+    servers: [{ url: `${origin}/api/v1` }],
+    security: [{ bearer: [] }],
+    paths: {
+      '/': { get: { summary: 'Who you are, your scopes, and links', responses: { 200: { description: 'Index' }, ...errors } } },
+      '/schema': { get: { summary: 'Data dictionary: every table you can read, its fields, types, relations and descriptions', responses: { 200: { description: 'Dictionary' }, ...errors } } },
+      '/entities': { get: { summary: 'The tables you can read', responses: { 200: { description: 'Tables' }, ...errors } } },
+      '/entities/{entity}': {
+        get: {
+          summary: 'List, filter and search a table, oldest change first, with a cursor',
+          parameters: [entityParam, ...listParams],
+          responses: { 200: { description: 'A page', content: { 'application/json': { schema: { $ref: '#/components/schemas/Page' } } } }, ...errors },
+        },
+      },
+      '/entities/{entity}/{id}': {
+        get: {
+          summary: 'One record, by id or another unique field, optionally with its child lists',
+          parameters: [
+            entityParam,
+            { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+            q('by', 'Look up by another unique field instead of id, e.g. by=poNumber.'),
+            q('include', 'Child lists or parents to embed, comma-separated, e.g. include=lines.'),
+          ],
+          responses: { 200: { description: 'The record', content: { 'application/json': { schema: { $ref: '#/components/schemas/Record' } } } }, ...errors },
+        },
+      },
+      '/export/{entity}': {
+        get: {
+          summary: 'Bulk export as NDJSON, one record per line. Follow the x-next-cursor header until x-has-more is false.',
+          parameters: [entityParam, ...listParams],
+          responses: { 200: { description: 'NDJSON', headers: { 'x-next-cursor': { schema: { type: 'string' } }, 'x-has-more': { schema: { type: 'string' } }, 'x-record-count': { schema: { type: 'string' } } }, content: { 'application/x-ndjson': { schema: { type: 'string' } } } }, ...errors },
+        },
+      },
+      '/changes': {
+        get: {
+          summary: 'Change feed: every insert, update and delete after a seq, oldest first. op DELETE is a tombstone.',
+          parameters: [q('after', 'The last seq you processed (0 to start).'), q('limit', '1–1000, default 500.', { type: 'integer' })],
+          responses: { 200: { description: 'Changes', content: { 'application/json': { schema: { $ref: '#/components/schemas/Changes' } } } }, ...errors },
+        },
+      },
+      '/summaries': { get: { summary: 'The calculated views', responses: { 200: { description: 'List' }, ...errors } } },
+      ...Object.fromEntries(Object.entries(SUMMARIES).map(([name, s]) => [`/summaries/${name}`, {
+        get: {
+          summary: s.description,
+          parameters: Object.entries(s.params).map(([p, d]) => q(p, d)),
+          responses: { 200: { description: 'Result', content: { 'application/json': { schema: { type: 'object', properties: { summary: { type: 'string' }, as_of: { type: 'string', format: 'date-time' }, result: {} } } } } }, ...errors },
+        },
+      }])),
+    },
+    components: {
+      securitySchemes: { bearer: { type: 'http', scheme: 'bearer', description: 'A client key, smk_…' } },
+      responses: {
+        Error: { description: 'An error', content: { 'application/json': { schema: { type: 'object', properties: { error: { type: 'object', properties: { code: { type: 'string' }, message: { type: 'string' } } } } } } } },
+      },
+      schemas: {
+        Meta: {
+          type: 'object',
+          properties: {
+            entity: { type: 'string' }, id: { type: 'string' }, updatedAt: { type: ['string', 'null'], format: 'date-time' },
+            version: { type: ['integer', 'null'], description: 'Goes up by one on every change.' },
+            updatedBy: { type: ['string', 'null'], description: 'Who made the last change, when the writer said.' },
+            source: { type: 'string', description: 'Where the record comes from: studio-mouse, shopify, quickbooks, email… plus the record\'s own source field when it has one.' },
+          },
+        },
+        Record: { type: 'object', additionalProperties: true, properties: { _meta: { $ref: '#/components/schemas/Meta' } } },
+        Page: { type: 'object', properties: { entity: { type: 'string' }, data: { type: 'array', items: { $ref: '#/components/schemas/Record' } }, has_more: { type: 'boolean' }, next_cursor: { type: ['string', 'null'] } } },
+        Changes: {
+          type: 'object',
+          properties: {
+            changes: { type: 'array', items: { type: 'object', properties: { seq: { type: 'integer' }, entity: { type: 'string' }, id: { type: 'string' }, op: { type: 'string', enum: ['INSERT', 'UPDATE', 'DELETE'] }, at: { type: 'string', format: 'date-time' }, actor: { type: ['string', 'null'] }, version: { type: ['integer', 'null'] } } } },
+            next_after: { type: 'string' }, has_more: { type: 'boolean' }, oldest_seq: { type: ['string', 'null'] }, latest_seq: { type: 'string' },
+          },
+        },
+      },
+    },
+  }
+}
