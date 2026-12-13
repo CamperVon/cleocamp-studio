@@ -1,10 +1,9 @@
 import { db } from '@/lib/db'
 import { Card, Empty, Fold, Page } from '@/app/ui/primitives'
 import { FROM_CLAUDE_TITLE } from '@/lib/mcp/tell'
-import { museKey } from '@/lib/muse'
 import { PageChat } from '@/app/ui/page-chat'
 import { recentTold, replyQuote, SHOWN_DAYS } from '@/lib/mcp/told-view'
-import { disconnect, revokeKey, setClientActive, setMuse } from './actions'
+import { disconnect, revokeKey, setClientActive } from './actions'
 import { IssueKey } from './issue-key'
 
 export const dynamic = 'force-dynamic'
@@ -18,7 +17,7 @@ const when = (d: Date) => d.toLocaleString('en-US', { timeZone: 'America/Los_Ang
  */
 export default async function Connector() {
   const now = new Date()
-  const [live, calls, people, muse, told, clients] = await Promise.all([
+  const [live, calls, people, told, clients] = await Promise.all([
     // Connected = holds a refresh token that is unspent, unrevoked and unexpired.
     db.mcpGrant.findMany({
       where: { kind: 'refresh', usedAt: null, revokedAt: null, expiresAt: { gt: now } },
@@ -27,16 +26,13 @@ export default async function Connector() {
     }),
     db.mcpCall.findMany({ orderBy: { createdAt: 'desc' }, take: 200 }),
     db.person.findMany({ select: { id: true, name: true } }),
-    db.mcpClient.findUnique({ where: { id: 'muse' }, select: { createdAt: true } }),
     // What Claude chats told Mouse (tell_mouse), and what Mouse said back.
     db.chatMessage.findMany({ where: { thread: { title: FROM_CLAUDE_TITLE } }, orderBy: { createdAt: 'desc' }, take: 200, select: { id: true, threadId: true, role: true, content: true, createdAt: true } }),
     // Outside clients with their own keys (lib/core/auth.ts).
     db.apiClient.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true, scopes: true, active: true, rateLimitPerMinute: true, keys: { where: { revokedAt: null }, orderBy: { createdAt: 'desc' }, select: { id: true, prefix: true, createdAt: true, createdById: true, lastUsedAt: true } } } }),
   ])
-  // Shape only, never the value (CLAUDE.md §2).
-  const museKeySet = museKey().length >= 32
   const who = new Map(people.map((p) => [p.id, p.name]))
-  const apps = [...new Map(live.map((g) => [g.clientId, g])).values()].filter((g) => g.clientId !== 'muse')
+  const apps = [...new Map(live.map((g) => [g.clientId, g])).values()]
   const failed = calls.filter((c) => !c.ok).length
   // The last two weeks only; older exchanges stay in Mouse's conversation.
   const recent = recentTold(told, now)
@@ -127,18 +123,6 @@ export default async function Connector() {
           ))}
         </ul>
       </Card>
-      <Card title="Muse">
-        <div className="flex items-center justify-between gap-3 px-4 py-3 text-sm sm:px-5">
-          <span>
-            {muse ? <>Muse can read products, stock, prices, POs, vendors and the style system <span className="text-xs text-muted">· on since {when(muse.createdAt)}</span></> : 'Muse cannot read through the connector.'}
-            <span className="block text-xs text-muted">Never notes, open questions or the daily brief: what Muse sees leaves the company.{museKeySet ? '' : ' Muse has no key set, so it cannot connect either way.'}</span>
-          </span>
-          <form action={setMuse}>
-            <input type="hidden" name="on" value={muse ? '0' : '1'} />
-            <button type="submit" className="rounded-lg border border-line px-3 py-1.5 text-xs">{muse ? 'Disconnect' : 'Connect'}</button>
-          </form>
-        </div>
-      </Card>
       <Card>
         <Fold summary={
           <span className="flex items-center justify-between gap-3">
@@ -150,7 +134,7 @@ export default async function Connector() {
             <ul className="divide-y divide-line">
               {calls.map((c) => (
                 <li key={c.id} className="flex items-baseline justify-between gap-3 px-4 py-2 text-sm sm:px-5">
-                  <span className="font-mono text-xs">{c.tool}{c.clientId === 'muse' ? <span className="font-sans text-muted"> · Muse</span> : clients.some((x) => x.id === c.clientId) ? <span className="font-sans text-muted"> · {clients.find((x) => x.id === c.clientId)!.name}</span> : null}</span>
+                  <span className="font-mono text-xs">{c.tool}{clients.some((x) => x.id === c.clientId) ? <span className="font-sans text-muted"> · {clients.find((x) => x.id === c.clientId)!.name}</span> : null}</span>
                   <span className="text-xs text-muted">
                     {c.ok ? 'ok' : <span className="text-warn">{c.errorKind ?? 'failed'}</span>} · {c.durationMs} ms · {when(c.createdAt)}
                   </span>

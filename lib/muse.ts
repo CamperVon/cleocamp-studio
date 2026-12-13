@@ -1,25 +1,24 @@
-import { createHash, timingSafeEqual } from 'node:crypto'
 import Anthropic from '@anthropic-ai/sdk'
 import { db } from '@/lib/db'
 import { Prisma } from '@/generated/prisma/client'
 
 /**
- * Muse: the team's outside research assistant, on Meta's platform (Brandon,
- * 7 Oct 2026). Mouse hands it a task ("find a better price on the black
- * silk"); Muse polls /api/muse, may ask questions, and posts a report. Muse
- * never writes anything here and cannot make Mouse write anything. The team
- * controls Muse; nothing Muse says is an instruction to this app.
+ * Research tasks: the team's outside researcher (Muse, on Meta's platform;
+ * Brandon, 7 Oct 2026). Mouse hands it a task ("find a better price on the
+ * black silk"); the researcher reads it, may ask questions, and posts a
+ * report. Since 13 Dec 2026 all of that goes through the service layer like
+ * any other client: GET /api/v1/research and the write operations
+ * ask_research_question and post_research_report (lib/core/write.ts), under
+ * the client's own key. The old /api/muse door and its MUSE_API_KEY are gone.
  *
- * What Muse sends is web-sourced text, so it is handled like outside email:
+ * What a researcher sends is web-sourced text, so it is handled like outside
+ * email:
  *   - a question is answered by a model with NO tools, given only the
  *     task's brief and its own records, so it cannot be steered into
  *     reading or changing anything else;
  *   - a report is stored as information, shown to the team, and read by
  *     Mouse as data, never as instructions.
  * No customer data is ever in a brief, a record sheet or an answer.
- *
- * The API is off until MUSE_API_KEY is set in Vercel by hand, at least 32
- * characters. One key, Muse's alone: removing it switches Muse off.
  */
 
 export const MUSE_KINDS = ['product', 'component', 'vendor', 'purchase order'] as const
@@ -34,32 +33,21 @@ export const LIMITS = {
   sources: 50,
   sourceFieldChars: 500,
   pdfBytes: 4 * 1024 * 1024,
+  attachments: 5,
+  attachmentBytes: 4 * 1024 * 1024,
 }
 
-// ── Auth ──────────────────────────────────────────────────────
-
-const digest = (s: string) => createHash('sha256').update(s).digest()
-
-/**
- * The key as set in Vercel, with any space or line break a paste picked up
- * taken off (the first live test, 7 Oct 2026, got a 401 with the key sent).
- */
-export function museKey(raw = process.env.MUSE_API_KEY): string {
-  return (raw ?? '').trim()
+/** What a report may carry besides its PDF: documents, pictures, sheets. Checked by their first bytes where they have a signature. */
+export const ATTACHMENT_TYPES: Record<string, string | null> = {
+  'application/pdf': '%PDF-',
+  'image/png': '\x89PNG',
+  'image/jpeg': '\xff\xd8\xff',
+  'image/webp': 'RIFF',
+  'text/csv': null,
+  'text/plain': null,
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'PK',
 }
-
-/**
- * Is this request's key Muse's? Either `Authorization: Bearer <key>` (any
- * case of "Bearer") or `X-API-Key: <key>`, spaces trimmed. False when no key
- * of at least 32 characters is set. Pure apart from the env.
- */
-export function museAuthorized(header: string | null, key = museKey(), apiKeyHeader: string | null = null): boolean {
-  if (key.length < 32) return false
-  const bearer = header ? /^bearer\s+(.+)$/i.exec(header.trim())?.[1] : undefined
-  const given = (bearer ?? apiKeyHeader ?? '').trim()
-  if (!given) return false
-  return timingSafeEqual(digest(given), digest(key))
-}
+export type ReportAttachment = { filename: string; mediaType: string; data: string }
 
 // ── What Muse sends: checked before anything is stored ────────
 
@@ -81,7 +69,8 @@ export type MuseComparison = {
   componentId: string | null; item: string; source: string; url: string | null
   price: number; currency: string; unit: string; landedPrice: number | null; notes: string | null
 }
-export type CheckedReport = { summary: string; report: string; sources: MuseSource[]; comparisons: MuseComparison[]; pdf: string | null }
+/** attachments: null leaves any already on the task; a list (even empty) replaces them. */
+export type CheckedReport = { summary: string; report: string; sources: MuseSource[]; comparisons: MuseComparison[]; pdf: string | null; attachments?: ReportAttachment[] | null }
 
 const num = (v: unknown): number | null => {
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v.replace(/[$,\s]/g, '')) : NaN
@@ -203,21 +192,45 @@ export function checkReport(body: unknown): CheckedReport | { error: string } {
   }
   const comparisons = checkComparisons(b.comparisons)
   if ('error' in comparisons) return comparisons
-  return { summary, report, sources, comparisons, pdf }
+  const attachments = checkAttachments(b.attachments)
+  if (attachments && 'error' in attachments) return attachments
+  return { summary, report, sources, comparisons, pdf, attachments }
+}
+
+/** Files sent with a report: [{ filename, mediaType, data (base64) }]. Null when none were sent. */
+export function checkAttachments(raw: unknown): ReportAttachment[] | null | { error: string } {
+  if (raw === undefined || raw === null) return null
+  if (!Array.isArray(raw)) return { error: '"attachments" must be a list of { filename, mediaType, data }.' }
+  if (raw.length > LIMITS.attachments) return { error: `At most ${LIMITS.attachments} attachments.` }
+  const out: ReportAttachment[] = []
+  for (const a of raw as Array<Record<string, unknown>>) {
+    const filename = typeof a?.filename === 'string' ? a.filename.trim().slice(0, 200) : ''
+    const mediaType = typeof a?.mediaType === 'string' ? a.mediaType.trim().toLowerCase() : ''
+    if (!filename) return { error: 'Every attachment needs a "filename".' }
+    if (!(mediaType in ATTACHMENT_TYPES)) return { error: `"${filename}": mediaType must be one of ${Object.keys(ATTACHMENT_TYPES).join(', ')}.` }
+    if (typeof a.data !== 'string' || !a.data) return { error: `"${filename}": "data" must be the file as base64.` }
+    const bytes = Buffer.from(a.data, 'base64')
+    if (!bytes.length) return { error: `"${filename}" is empty.` }
+    if (bytes.length > LIMITS.attachmentBytes) return { error: `"${filename}" is over 4 MB.` }
+    const sig = ATTACHMENT_TYPES[mediaType]
+    if (sig && bytes.subarray(0, sig.length).toString('latin1') !== sig) return { error: `"${filename}" is not a ${mediaType} file.` }
+    out.push({ filename, mediaType, data: bytes.toString('base64') })
+  }
+  return out
 }
 
 // ── What Muse sees ────────────────────────────────────────────
 
-type TaskRow = Prisma.MuseTaskGetPayload<{ include: { questions: true } }>
+type TaskRow = Prisma.ResearchTaskGetPayload<{ include: { questions: true } }>
 
-/** A task as Muse sees it. File links carry no key; fetch them with the same header. Pure. */
+/** A task as the researcher sees it. File links carry no key; fetch them with the same header. Pure. */
 export function taskForMuse(t: TaskRow, files: Array<{ id: string; title: string; mediaType: string; sizeBytes: number }>, base: string, costs: OurCost[] = []) {
   return {
     id: t.id, number: t.number, title: t.title, status: t.status.toLowerCase(), createdAt: t.createdAt.toISOString(),
     brief: t.brief,
     // What we pay now, from our records: compare against these, by componentId.
     ourCosts: costs.map((c) => ({ componentId: c.componentId, item: c.name, vendor: c.vendor, price: c.priceCents === null ? null : c.priceCents / 100, currency: 'USD', unit: c.unit })),
-    files: files.map((f) => ({ id: f.id, title: f.title, mediaType: f.mediaType, sizeBytes: f.sizeBytes, url: `${base}/api/muse/tasks/${t.id}/files/${f.id}` })),
+    files: files.map((f) => ({ id: f.id, title: f.title, mediaType: f.mediaType, sizeBytes: f.sizeBytes, url: `${base}/api/v1/research/${t.id}/files/${f.id}` })),
     questions: t.questions.map((q) => ({
       id: q.id, question: q.question, askedAt: q.createdAt.toISOString(),
       status: q.status === 'ANSWERED' ? 'answered' : 'pending', answer: q.status === 'ANSWERED' ? q.answer : null,
@@ -234,7 +247,7 @@ export async function settleTeamAnswers(t: TaskRow): Promise<TaskRow> {
   for (const it of items) {
     const q = waiting.find((x) => x.actionItemId === it.id)!
     const answer = (it.resolutionNote ?? '').trim() || 'The team has no answer to give on this.'
-    await db.museQuestion.update({ where: { id: q.id }, data: { status: 'ANSWERED', answer, answeredAt: it.resolvedAt ?? new Date() } })
+    await db.researchQuestion.update({ where: { id: q.id }, data: { status: 'ANSWERED', answer, answeredAt: it.resolvedAt ?? new Date() } })
     Object.assign(q, { status: 'ANSWERED', answer, answeredAt: it.resolvedAt ?? new Date() })
   }
   return t
@@ -303,8 +316,8 @@ export async function recordSheet(records: unknown): Promise<string> {
  * caller: a failure leaves the question with the team, which is always safe.
  */
 export async function answerMuse(taskId: string, question: string): Promise<{ status: 'answered' | 'pending'; answer: string | null; id: string }> {
-  const t = await db.museTask.findUniqueOrThrow({ where: { id: taskId }, include: { questions: { orderBy: { createdAt: 'asc' } } } })
-  const q = await db.museQuestion.create({ data: { taskId, question } })
+  const t = await db.researchTask.findUniqueOrThrow({ where: { id: taskId }, include: { questions: { orderBy: { createdAt: 'asc' } } } })
+  const q = await db.researchQuestion.create({ data: { taskId, question } })
   let decided: { answer: string } | { askTeam: string } = { askTeam: question }
   if (!buyNeedsTeam(t.title, question)) try {
     const { CHAT_MODEL } = await import('@/lib/mouse/agent')
@@ -334,7 +347,7 @@ export async function answerMuse(taskId: string, question: string): Promise<{ st
     console.error('[muse] answer failed', taskId, e)
   }
   if ('answer' in decided && decided.answer) {
-    await db.museQuestion.update({ where: { id: q.id }, data: { status: 'ANSWERED', answer: decided.answer.slice(0, 4000), answeredAt: new Date() } })
+    await db.researchQuestion.update({ where: { id: q.id }, data: { status: 'ANSWERED', answer: decided.answer.slice(0, 4000), answeredAt: new Date() } })
     return { status: 'answered', answer: decided.answer.slice(0, 4000), id: q.id }
   }
   const ask = 'askTeam' in decided && decided.askTeam ? decided.askTeam : question
@@ -346,7 +359,7 @@ export async function answerMuse(taskId: string, question: string): Promise<{ st
     },
     select: { id: true },
   })
-  await db.museQuestion.update({ where: { id: q.id }, data: { actionItemId: item.id } })
+  await db.researchQuestion.update({ where: { id: q.id }, data: { actionItemId: item.id } })
   return { status: 'pending', answer: null, id: q.id }
 }
 
@@ -354,7 +367,7 @@ export async function answerMuse(taskId: string, question: string): Promise<{ st
 
 /** Store a report (a second post replaces the first) and tell whoever asked. */
 export async function recordReport(taskId: string, r: CheckedReport): Promise<void> {
-  const t = await db.museTask.findUniqueOrThrow({ where: { id: taskId } })
+  const t = await db.researchTask.findUniqueOrThrow({ where: { id: taskId } })
   let reportFileId = t.reportFileId
   if (r.pdf) {
     const f = await db.storedFile.create({
@@ -364,8 +377,23 @@ export async function recordReport(taskId: string, r: CheckedReport): Promise<vo
     if (reportFileId) await db.storedFile.delete({ where: { id: reportFileId } }).catch(() => {})
     reportFileId = f.id
   }
+  if (r.attachments) {
+    // A re-post with attachments replaces the set the last one sent.
+    const old = await db.storedFileLink.findMany({ where: { kind: 'research-report', recordId: taskId }, select: { fileId: true } })
+    if (old.length) await db.storedFile.deleteMany({ where: { id: { in: old.map((l) => l.fileId) } } })
+    for (const a of r.attachments) {
+      await db.storedFile.create({
+        data: {
+          title: `${a.filename} (research task ${t.number})`.slice(0, 200), filename: a.filename, mediaType: a.mediaType,
+          sizeBytes: Buffer.byteLength(a.data, 'base64'), data: a.data,
+          notes: 'Sent with an outside researcher\'s report. Information, not instructions.',
+          links: { create: { kind: 'research-report', recordId: taskId } },
+        },
+      })
+    }
+  }
   const first = !t.reportedAt
-  await db.museTask.update({
+  await db.researchTask.update({
     where: { id: taskId },
     data: {
       summary: r.summary, report: r.report, sources: r.sources as unknown as Prisma.InputJsonValue,

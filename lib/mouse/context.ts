@@ -460,7 +460,7 @@ export async function buildCatalog(opts: { notes?: 'full' | 'index'; catalog?: '
 
   // Research handed to Muse, the outside researcher: titles and state only.
   // The report itself is read with muse_tasks, as information.
-  const muse = await db.museTask.findMany({
+  const muse = await db.researchTask.findMany({
     where: { OR: [{ status: 'OPEN' }, { status: 'REPORTED', reportedAt: { gte: new Date(Date.now() - 14 * 864e5) } }] },
     orderBy: { createdAt: 'asc' }, take: 15,
     select: { id: true, number: true, title: true, status: true, pickedUpAt: true, reportedAt: true, questions: { select: { status: true } } },

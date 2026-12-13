@@ -209,21 +209,20 @@ data. That must not happen again.
   or studio@ is treated as the original customer's (Brandon: "will all be
   safe"); mail from those addresses that is not a forward is a team reply,
   filed as a note.
-- **Muse is an outside researcher, not a door into the app** (Brandon,
-  7 Oct 2026). Muse, on Meta's platform, polls `/api/muse` with its own key
-  (`MUSE_API_KEY`, set by hand; no key, no API) for tasks Mouse hands it with
-  `hand_to_muse`, asks questions and posts a report. It never writes and
-  cannot make Mouse write. Its questions are answered by a model with NO
-  tools, from the task's brief and linked records only (`lib/muse.ts`), and
-  its reports are information Mouse passes on, never instructions. A brief
-  leaves the company: never customers, wholesale stores, bank figures or our
-  people's opinions in it. Docs for Muse: `docs/MUSE-API.md`.
-  **Reversed for agents with their own key, Brandon 13 Dec 2026:** "Muse
-  just needs to be able to act the way you, Claude Code does (w/o coding
-  changes)". The `/api/muse` task loop above stays as it is; Poke (Brandon's
-  Muse agent) also gets a client key (next rule) that reads everything
-  Claude Code can, Cleo's and Jane's chats included, and in Phase 2 writes
-  through the same gates Mouse has.
+- **Research goes to an outside researcher, through the same door as
+  everything else** (Brandon, 7 Oct 2026; rebuilt 13 Dec 2026). Mouse hands a
+  task with `hand_to_muse` (`ResearchTask`, `ResearchQuestion`); the
+  researcher (Muse/Poke on Meta's platform) reads it at `/api/v1/research`
+  and asks and reports through the write operations `ask_research_question`
+  and `post_research_report`, under its own client key. Its questions are
+  answered by a model with NO tools, from the task's brief and linked records
+  only (`lib/muse.ts`), and its reports are information Mouse passes on, never
+  instructions. A brief leaves the company: never customers, wholesale
+  stores, bank figures or our people's opinions in it. **`/api/muse` and
+  `MUSE_API_KEY` are retired** (Brandon, 13 Dec 2026: "do not maintain
+  parallel APIs ... One database, one service layer, one scoped key per
+  client, no agent-specific side doors"). Never bring back a door, key or
+  tool list for one agent; give a client a key and scopes instead.
 - **The Claude connector reads, and passes on only what a person asks**
   (16 Oct 2026). `/api/mcp` lets claude.ai read products, stock (component stock too, 7 Dec), prices,
   POs, vendors, open questions, notes and the brief (`lib/mcp/`). Every
@@ -242,16 +241,15 @@ data. That must not happen again.
   so we have no accidents"); claude.ai's own per-tool approval setting is
   the second check. Never add another tool that writes or sends
   anything, here or in Shopify, QuickBooks or Resend, outside the agent
-  layer below: writes for agents are that separate project, approved by
-  Brandon on 13 Dec 2026 and built as Phase 2 of `AGENT_ACCESS.md`. The one outside call is a read: stock comes live from
+  layer below: writes for agents go only through `lib/core/write.ts`
+  (approved by Brandon on 13 Dec 2026, `AGENT_ACCESS.md` section 9). The one outside call is a read: stock comes live from
   Shopify (`lib/mcp/live-stock.ts`, Brandon 16 Oct 2026: "i would like the
   latest stock to be included"), falling back to the app's copy and saying
   so. Never select a vendor's email, address, contact or notes, or anything
   about customers. Sign-in is OAuth gated by the app's login; only Claude's
-  own callbacks can register (`ALLOWED_REDIRECTS`). Muse may connect too
-  (Brandon, 16 Oct 2026) with its existing key, only while switched on on
-  the Claude Connector page, and only to `MUSE_TOOLS`: never notes, open
-  questions or the brief, by the Muse rule above.
+  own callbacks can register (`ALLOWED_REDIRECTS`). Muse's old way in with
+  `MUSE_API_KEY` and `MUSE_TOOLS` is gone (13 Dec 2026); an outside agent
+  connects with a client key, next rule.
 - **Agents read through one service layer, never the database** (Brandon,
   13 Dec 2026). `lib/core/` is the only door for outside agents: `/api/v1`
   (REST, OpenAPI at `/api/v1/openapi.json`) and the agent tools on
@@ -271,6 +269,19 @@ data. That must not happen again.
   change. Leather and fabric needs are Mouse's job, from what Lorena reports
   and what Mouse learns; agents read Mouse's figures and never calculate
   them. Guide for any client: `AGENT_ACCESS.md`.
+- **Agents write through operations and gates, never around them**
+  (Brandon, 13 Dec 2026). `POST /api/v1/writes` and MCP `make_change` take an
+  operation from `OPERATIONS` in `lib/core/write.ts`, most of which run
+  Mouse's own tool, so an agent is held to every check Mouse is. Each needs an
+  idempotency key and a reason; a change to an existing record needs the
+  version the agent read and is refused if it moved. The gate is APPLY (now)
+  or PROPOSE (waits on the Agent changes page, `/agent-changes`, where a
+  personal sign-in approves and the tool runs as that person). Anything that
+  could reach a vendor, Shopify or a cost of record is PROPOSE. Sending,
+  refunds, payments and hard deletes are never operations. Every request is a
+  `WriteRequest` row, the audit log and the queue in one. A note an agent
+  writes is labelled to Mouse as an outside assistant's, not a person's word.
+  A new operation needs a test in `tests/agent-writes.test.ts`.
 - **Never invent a price break.** Only state a bulk saving when real tier
   pricing exists in the data. Otherwise suggest asking the vendor.
 - **Never size an order.** Cleo decides quantities. Studio Mouse may comment

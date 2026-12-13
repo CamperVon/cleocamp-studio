@@ -74,7 +74,7 @@ async function currentNotes(keys: string[]): Promise<NoteRow[]> {
   return db.note.findMany({
     where: { entityId: { in: keys }, supersededAt: null },
     orderBy: { createdAt: 'desc' },
-    select: { id: true, entityType: true, entityId: true, content: true, createdAt: true },
+    select: { id: true, entityType: true, entityId: true, content: true, createdAt: true, source: true },
   })
 }
 
@@ -168,7 +168,7 @@ export async function openRecord(ref: string, opts: { catalogue?: boolean } = {}
   if (!want) return { found: false, reason: 'Say which record: a PO number, an id from your context, or its exact name.' }
   if (/^general$/i.test(want)) {
     const [notes, latest] = await Promise.all([
-      db.note.findMany({ where: { entityId: null, supersededAt: null }, orderBy: { createdAt: 'desc' }, select: { id: true, entityType: true, entityId: true, content: true, createdAt: true } }),
+      db.note.findMany({ where: { entityId: null, supersededAt: null }, orderBy: { createdAt: 'desc' }, select: { id: true, entityType: true, entityId: true, content: true, createdAt: true, source: true } }),
       latestCounts(),
     ])
     return { found: true, record: { kind: 'general notes' }, notes: notes.map((n) => noteLine(n, latest)) }

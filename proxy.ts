@@ -30,9 +30,6 @@ export async function proxy(req: NextRequest) {
     // once TELNYX_PUBLIC_KEY is set (app/api/telnyx/route.ts).
     pathname === '/api/telnyx' ||
     pathname.startsWith('/api/finances') ||
-    // Muse, the team's outside researcher: its own key, checked in each
-    // route (app/api/muse/_auth.ts). Off entirely until MUSE_API_KEY is set.
-    pathname.startsWith('/api/muse/') ||
     pathname === '/say' ||
     pathname === '/api/say' ||
     // Trading a personal link for a session cannot itself require a session.

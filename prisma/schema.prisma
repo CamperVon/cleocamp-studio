@@ -863,6 +863,7 @@ enum ActionItemSource {
   EMAIL // Phase 2. Extracted facts are PROPOSALS, never direct writes.
   SYSTEM
   MANUAL
+  API // raised by an outside client through the write API
 }
 
 /// Unifies "Studio Mouse needs to know X" and "someone must do Y by Z".
@@ -952,6 +953,7 @@ enum NoteSource {
   CHAT
   MANUAL
   SYSTEM
+  API // written by an outside client through /api/v1 or /api/mcp; Mouse's context labels it
 }
 
 model Note {
@@ -2086,11 +2088,12 @@ model StoredFileLink {
   @@index([kind, recordId])
 }
 
-/// A research task Mouse hands to Muse, the team's outside research assistant
-/// on Meta's platform (Brandon, 7 Oct 2026: "mouse, have muse search for a
-/// better price on the black silk"). Muse polls /api/muse for open tasks,
-/// may ask questions, and posts a report. It never writes anything else.
-model MuseTask {
+/// A research task Mouse hands to an outside researcher (Brandon, 7 Oct 2026:
+/// "mouse, have muse search for a better price on the black silk"). The
+/// researcher reads open tasks, may ask questions and posts a report, all
+/// through the write API (lib/core/write.ts, 13 Dec 2026). Called MuseTask
+/// until 13 Dec 2026, renamed so nothing in the schema is named for an agent.
+model ResearchTask {
   id            String    @id @default(cuid())
   /// A short number for people and for Muse: "Muse task 3".
   number        Int       @unique @default(autoincrement())
@@ -2118,7 +2121,7 @@ model MuseTask {
   reportFileId  String?
   closedAt      DateTime?
 
-  questions MuseQuestion[]
+  questions ResearchQuestion[]
 
   /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
   updatedAt DateTime @default(now()) @updatedAt
@@ -2130,7 +2133,7 @@ model MuseTask {
 
 /// A question Muse asked on a task. Mouse answers from the brief and the
 /// task's records, or puts it to the team as an open question.
-model MuseQuestion {
+model ResearchQuestion {
   id           String    @id @default(cuid())
   taskId       String
   question     String
@@ -2141,7 +2144,7 @@ model MuseQuestion {
   createdAt    DateTime  @default(now())
   answeredAt   DateTime?
 
-  task MuseTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  task ResearchTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
 
   /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
   updatedAt DateTime @default(now()) @updatedAt
@@ -2496,4 +2499,89 @@ model ChangeLog {
 
   @@index([entity, rowId, seq])
   @@index([at])
+}
+
+/// A write asked for by an outside client (lib/core/write.ts), applied or
+/// waiting for a person. It is the audit log and the approval queue in one:
+/// who asked (the client), what (an operation and its input), why (reason,
+/// sourceRef), what happened, and who approved, rejected or undid it.
+/// Approving runs the same Mouse tool the operation names, as the approver.
+model WriteRequest {
+  id             String    @id @default(cuid())
+  /// The ApiClient that asked. The only place a client is named on a write.
+  clientId       String
+  /// The client's own key for this write; the same key twice returns the first result.
+  idempotencyKey String
+  /// sha256 of operation + input, so a reused key with different content is refused.
+  requestHash    String
+  operation      String
+  input          Json
+  reason         String
+  /// Where the client got it: an email id, an order confirmation, a URL.
+  sourceRef      String?
+  /// APPLY or PROPOSE, as the gate decided when it arrived.
+  gate           String
+  /// APPLIED, PROPOSED, REJECTED, STALE, FAILED or UNDONE.
+  status         String
+  /// The record this changes, and the version the client read.
+  recordEntity   String?
+  recordId       String?
+  recordVersion  Int?
+  /// What the operation returned, or why it failed.
+  result         Json?
+  decidedById    String?
+  decidedAt      DateTime?
+  decisionNote   String?
+  undoneById     String?
+  undoneAt       DateTime?
+  createdAt      DateTime  @default(now())
+
+  /// When this row last changed (kept by a database trigger).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every real change (kept by a database trigger).
+  version   Int      @default(1)
+
+  @@unique([clientId, idempotencyKey])
+  @@index([status, createdAt])
+  @@index([recordEntity, recordId])
+}
+
+/// A purchase completed for the business outside our purchase orders: an
+/// online order for supplies, a sample, a tool. What was bought, from whom,
+/// for how much, and where it is in delivery. Money figures are as the
+/// merchant's confirmation states them; nothing here is calculated.
+model OrderRecord {
+  id                String    @id @default(cuid())
+  merchant          String
+  /// The merchant's order number.
+  orderNumber       String
+  orderedAt         DateTime
+  /// [{ description, quantity, unitPriceCents?, sku?, url? }]
+  items             Json
+  currency          String    @default("USD")
+  subtotalCents     Int?
+  shippingCents     Int?
+  taxCents          Int?
+  totalCents        Int
+  /// Where it ships, as on the confirmation.
+  shipTo            String?
+  carrier           String?
+  trackingNumber    String?
+  /// The merchant's delivery estimate.
+  estimatedDelivery DateTime?
+  deliveredAt       DateTime?
+  /// ORDERED, SHIPPED, DELIVERED, CANCELLED or RETURNED.
+  status            String    @default("ORDERED")
+  notes             String?
+  /// Set when it was undone or entered by mistake. Nothing is hard-deleted.
+  deletedAt         DateTime?
+  createdAt         DateTime  @default(now())
+
+  /// When this row last changed (kept by a database trigger).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every real change (kept by a database trigger).
+  version   Int      @default(1)
+
+  @@unique([merchant, orderNumber])
+  @@index([orderedAt])
 }

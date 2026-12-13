@@ -3,15 +3,17 @@ import { openApiSpec } from '@/lib/core/openapi'
 import { changesSince, exportPage, getRecord, listRecords, readOnly, ReadError, schemaFor, type Db } from '@/lib/core/read'
 import { runSummary, SUMMARIES, type SummaryContext } from '@/lib/core/summaries'
 import type { LiveStock } from '@/lib/mcp/live-stock'
+import { getResearchTask, listResearchTasks, ResearchError, researchFile } from '@/lib/core/research'
+import { getWrite, listOperations, operationSchemas, performWrite, WriteError, type ToolRunner } from '@/lib/core/write'
 
 /**
- * /api/v1: the REST surface over lib/core (13 Dec 2026). Read-only in this
- * phase. Every call needs a client key (lib/core/auth.ts) except the
+ * /api/v1: the REST surface over lib/core (13 Dec 2026). GET reads; the one
+ * POST is /writes, which goes through the gates in lib/core/write.ts. Every call needs a client key (lib/core/auth.ts) except the
  * OpenAPI document itself; every call is logged (never its content) and
  * counted against the client's per-minute limit.
  */
 
-export type V1Deps = { db: Db; liveStock?: LiveStock; today?: Date }
+export type V1Deps = { db: Db; liveStock?: LiveStock; today?: Date; runTool?: ToolRunner }
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } })
@@ -20,7 +22,10 @@ const fail = (status: number, code: string, message: string, headers: Record<str
 export async function handleV1(req: Request, deps: V1Deps): Promise<Response> {
   const url = new URL(req.url)
   const parts = url.pathname.replace(/^\/api\/v1\/?/, '').split('/').filter(Boolean).map(decodeURIComponent)
-  if (req.method !== 'GET') return fail(405, 'method_not_allowed', 'This version of the API only reads. Writes come later, through typed operations.', { allow: 'GET' })
+  const isWrite = parts[0] === 'writes' && parts.length === 1
+  if (isWrite ? req.method !== 'POST' : req.method !== 'GET') {
+    return fail(405, 'method_not_allowed', isWrite ? 'POST a write here.' : 'Only GET here. Every change goes through POST /api/v1/writes.', { allow: isWrite ? 'POST' : 'GET' })
+  }
   if (parts[0] === 'openapi.json') return json(openApiSpec(url.origin))
 
   const key = bearerKey(req.headers.get('authorization'))
@@ -38,18 +43,27 @@ export async function handleV1(req: Request, deps: V1Deps): Promise<Response> {
   let ok = false
   let errorKind: string | null = null
   try {
-    const res = await route_(parts, url.searchParams, caller, deps, ctx, url.origin)
+    const res = isWrite ? await write_(req, caller, deps) : await route_(parts, url.searchParams, caller, deps, ctx, url.origin)
     ok = res.status < 400
     if (!ok) errorKind = String(res.status)
     return res
   } catch (e) {
-    if (e instanceof ReadError) { errorKind = e.code; return fail(e.status, e.code, e.message) }
+    if (e instanceof ReadError || e instanceof ResearchError) { errorKind = e.code; return fail(e.status, e.code, e.message) }
+    if (e instanceof WriteError) { errorKind = e.code; return json({ error: { code: e.code, message: e.message, ...(e.detail !== undefined ? { current: e.detail } : {}) } }, e.status) }
     errorKind = 'internal'
     console.error('[v1] failed', e)
     return fail(500, 'internal', 'Studio Mouse could not answer that just now. Try again.')
   } finally {
     await logCall(deps.db, { tool, ok, errorKind, started, clientId: caller.clientId, surface: 'v1' })
   }
+}
+
+async function write_(req: Request, caller: KeyCaller, deps: V1Deps): Promise<Response> {
+  let body: unknown
+  try { body = await req.json() } catch { return fail(400, 'bad_json', 'Send a JSON body: { operation, input, idempotency_key, reason, source_ref?, expected_version?, dry_run? }.') }
+  if (!body || typeof body !== 'object') return fail(400, 'bad_json', 'Send a JSON object.')
+  const r = await performWrite({ db: deps.db, runTool: deps.runTool }, caller, body)
+  return json(r.body, r.status)
 }
 
 async function route_(parts: string[], params: URLSearchParams, caller: KeyCaller, deps: V1Deps, ctx: SummaryContext, origin: string): Promise<Response> {
@@ -60,7 +74,7 @@ async function route_(parts: string[], params: URLSearchParams, caller: KeyCalle
         name: 'Studio Mouse API', version: 1, client: caller.clientId, scopes: caller.scopes,
         links: {
           openapi: `${origin}/api/v1/openapi.json`, schema: `${origin}/api/v1/schema`, entities: `${origin}/api/v1/entities/{entity}`,
-          export: `${origin}/api/v1/export/{entity}`, changes: `${origin}/api/v1/changes?after=0`, summaries: `${origin}/api/v1/summaries`,
+          export: `${origin}/api/v1/export/{entity}`, changes: `${origin}/api/v1/changes?after=0`, summaries: `${origin}/api/v1/summaries`, operations: `${origin}/api/v1/operations`, research: `${origin}/api/v1/research?status=open`, writes: `POST ${origin}/api/v1/writes`,
         },
       })
     case 'schema':
@@ -81,6 +95,21 @@ async function route_(parts: string[], params: URLSearchParams, caller: KeyCalle
     case 'summaries':
       if (!a) return json({ summaries: Object.entries(SUMMARIES).map(([name, s]) => ({ name, description: s.description, params: s.params })) })
       return json({ summary: a, as_of: new Date().toISOString(), result: await readOnly(deps.db, (tx) => runSummary(tx, a, params, caller, ctx)) })
+    case 'operations':
+      return json({ operations: listOperations(), input_schemas: await operationSchemas(), how: 'POST /api/v1/writes with { operation, input, idempotency_key, reason, source_ref?, expected_version?, dry_run? }' })
+    case 'research': {
+      if (!caller.scopes.includes('read')) return fail(403, 'scope', 'Research tasks need the "read" scope.')
+      if (!a) return json(await listResearchTasks(deps.db, params.get('status') ?? 'open'))
+      if (!b) return json(await getResearchTask(deps.db, a, origin))
+      if (b !== 'files' || !parts[3]) return fail(404, 'not_found', 'GET /api/v1/research/{id} or /api/v1/research/{id}/files/{fileId}.')
+      const f = await researchFile(deps.db, a, parts[3])
+      return new Response(new Uint8Array(Buffer.from(f.data, 'base64')), {
+        headers: { 'content-type': f.mediaType, 'content-disposition': `inline; filename="${f.filename.replace(/[^\w.\- ]/g, '_')}"`, 'cache-control': 'private, no-store' },
+      })
+    }
+    case 'writes':
+      if (!a) return fail(400, 'bad_request', 'GET /api/v1/writes/{write_id} reads one of your writes back.')
+      return json(await getWrite(deps.db, caller, a))
     default:
       return fail(404, 'not_found', `Nothing at /api/v1/${parts.join('/')}. GET /api/v1 lists what is here.`)
   }

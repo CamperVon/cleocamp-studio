@@ -12,8 +12,7 @@ import { openApiSpec } from '../lib/core/openapi'
 import { parseSchema } from '../lib/core/schema-parse'
 import { SUMMARIES } from '../lib/core/summaries'
 import { reorderTable } from '../lib/reorder'
-import { ALL_TOOLS, handleMcp, MUSE_CLIENT_ID } from '../lib/mcp/server'
-import { MUSE_TOOLS } from '../lib/mcp/tools'
+import { ALL_TOOLS, handleMcp } from '../lib/mcp/server'
 import { AGENT_TOOLS } from '../lib/core/mcp-tools'
 
 /**
@@ -315,12 +314,13 @@ const rpc = (body: unknown, key: string) => new Request(`${ORIGIN}/api/mcp`, {
   body: JSON.stringify(body),
 })
 
-test('MCP with a client key: the read tools plus the general ones, nothing that writes', async () => {
+test('MCP with a client key: the read tools plus the general ones; only make_change and get_research_task write', async () => {
   const listed = await (await handleMcp(rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, keys.poke), { db, origin: ORIGIN })).json()
   const names = listed.result.tools.map((t: { name: string }) => t.name)
   for (const t of AGENT_TOOLS) assert.ok(names.includes(t.name), t.name)
   assert.ok(!names.includes('tell_mouse') && !names.includes('tell_claude_code'))
-  assert.ok(listed.result.tools.every((t: { annotations: { readOnlyHint: boolean } }) => t.annotations.readOnlyHint))
+  const writers = listed.result.tools.filter((t: { annotations: { readOnlyHint: boolean } }) => !t.annotations.readOnlyHint).map((t: { name: string }) => t.name).sort()
+  assert.deepEqual(writers, ['get_research_task', 'make_change'])
   const r = await (await handleMcp(rpc({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'summary', arguments: { name: 'open_purchase_orders' } } }, keys.poke), { db, origin: ORIGIN })).json()
   const viaMcp = JSON.parse(r.result.content[0].text).result
   const viaRest = (await body('/summaries/open_purchase_orders')).json.result
@@ -334,6 +334,4 @@ test('MCP: a revoked key is refused, and Claude\'s and Muse\'s tool lists are un
   await db.apiKey.update({ where: { keyHash: hashKey(k) }, data: { revokedAt: new Date() } })
   assert.equal((await handleMcp(rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, k), { db, origin: ORIGIN })).status, 401)
   assert.ok(ALL_TOOLS.every((t) => !AGENT_TOOLS.includes(t)), 'the Claude connector\'s list is as it was')
-  assert.ok(AGENT_TOOLS.every((t) => !MUSE_TOOLS.has(t.name)))
-  assert.equal(MUSE_CLIENT_ID, 'muse')
 })

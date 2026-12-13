@@ -6537,8 +6537,8 @@
    ]
   },
   {
-   "name": "MuseTask",
-   "doc": "A research task Mouse hands to Muse, the team's outside research assistant on Meta's platform (Brandon, 7 Oct 2026: \"mouse, have muse search for a better price on the black silk\"). Muse polls /api/muse for open tasks, may ask questions, and posts a report. It never writes anything else.",
+   "name": "ResearchTask",
+   "doc": "A research task Mouse hands to an outside researcher (Brandon, 7 Oct 2026: \"mouse, have muse search for a better price on the black silk\"). The researcher reads open tasks, may ask questions and posts a report, all through the write API (lib/core/write.ts, 13 Dec 2026). Called MuseTask until 13 Dec 2026, renamed so nothing in the schema is named for an agent.",
    "idField": "id",
    "fields": [
     {
@@ -6677,11 +6677,11 @@
     },
     {
      "name": "questions",
-     "type": "MuseQuestion",
+     "type": "ResearchQuestion",
      "kind": "relation",
      "optional": false,
      "list": true,
-     "relationTo": "MuseQuestion"
+     "relationTo": "ResearchQuestion"
     },
     {
      "name": "updatedAt",
@@ -6704,7 +6704,7 @@
    ]
   },
   {
-   "name": "MuseQuestion",
+   "name": "ResearchQuestion",
    "doc": "A question Muse asked on a task. Mouse answers from the brief and the task's records, or puts it to the team as an open question.",
    "idField": "id",
    "fields": [
@@ -6771,11 +6771,11 @@
     },
     {
      "name": "task",
-     "type": "MuseTask",
+     "type": "ResearchTask",
      "kind": "relation",
      "optional": false,
      "list": false,
-     "relationTo": "MuseTask",
+     "relationTo": "ResearchTask",
      "relationFields": [
       "taskId"
      ]
@@ -8007,6 +8007,351 @@
      "doc": "The row's version after the change; null for a delete."
     }
    ]
+  },
+  {
+   "name": "WriteRequest",
+   "doc": "A write asked for by an outside client (lib/core/write.ts), applied or waiting for a person. It is the audit log and the approval queue in one: who asked (the client), what (an operation and its input), why (reason, sourceRef), what happened, and who approved, rejected or undid it. Approving runs the same Mouse tool the operation names, as the approver.",
+   "idField": "id",
+   "fields": [
+    {
+     "name": "id",
+     "type": "String",
+     "kind": "scalar",
+     "optional": false,
+     "list": false,
+     "id": true,
+     "hasDefault": true
+    },
+    {
+     "name": "clientId",
+     "type": "String",
+     "kind": "scalar",
+     "optional": false,
+     "list": false,
+     "doc": "The ApiClient that asked. The only place a client is named on a write."
+    },
+    {
+     "name": "idempotencyKey",
+     "type": "String",
+     "kind": "scalar",
+     "optional": false,
+     "list": false,
+     "doc": "The client's own key for this write; the same key twice returns the first result."
+    },
+    {
+     "name": "requestHash",
+     "type": "String",
+     "kind": "scalar",
+     "optional": false,
+     "list": false,
+     "doc": "sha256 of operation + input, so a reused key with different content is refused."
+    },
+    {
+     "name": "operation",
+     "type": "String",
+     "kind": "scalar",
+     "optional": false,
+     "list": false
+    },
+    {
+     "name": "input",
+     "type": "Json",
+     "kind": "scalar",
+     "optional": false,
+     "list": false
+    },
+    {
+     "name": "reason",
+     "type": "String",
+     "kind": "scalar",
+     "optional": false,
+     "list": false
+    },
+    {
+     "name": "sourceRef",
+     "type": "String",
+     "kind": "scalar",
+     "optional": true,
+     "list": false,
+     "doc": "Where the client got it: an email id, an order confirmation, a URL."
+    },
+    {
+     "name": "gate",
+     "type": "String",
+     "kind": "scalar",
+     "optional": false,
+     "list": false,
+     "doc": "APPLY or PROPOSE, as the gate decided when it arrived."
+    },
+    {
+     "name": "status",
+     "type": "String",
+     "kind": "scalar",
+     "optional": false,
+     "list": false,
+     "doc": "APPLIED, PROPOSED, REJECTED, STALE, FAILED or UNDONE."
+    },
+    {
+     "name": "recordEntity",
+     "type": "String",
+     "kind": "scalar",
+     "optional": true,
+     "list": false,
+     "doc": "The record this changes, and the version the client read."
+    },
+    {
+     "name": "recordId",
+     "type": "String",
+     "kind": "scalar",
+     "optional": true,
+     "list": false
+    },
+    {
+     "name": "recordVersion",
+     "type": "Int",
+     "kind": "scalar",
+     "optional": true,
+     "list": false
+    },
+    {
+     "name": "result",
+     "type": "Json",
+     "kind": "scalar",
+     "optional": true,
+     "list": false,
+     "doc": "What the operation returned, or why it failed."
+    },
+    {
+     "name": "decidedById",
+     "type": "String",
+     "kind": "scalar",
+     "optional": true,
+     "list": false
+    },
+    {
+     "name": "decidedAt",
+     "type": "DateTime",
+     "kind": "scalar",
+     "optional": true,
+     "list": false
+    },
+    {
+     "name": "decisionNote",
+     "type": "String",
+     "kind": "scalar",
+     "optional": true,
+     "list": false
+    },
+    {
+     "name": "undoneById",
+     "type": "String",
+     "kind": "scalar",
+     "optional": true,
+     "list": false
+    },
+    {
+     "name": "undoneAt",
+     "type": "DateTime",
+     "kind": "scalar",
+     "optional": true,
+     "list": false
+    },
+    {
+     "name": "createdAt",
+     "type": "DateTime",
+     "kind": "scalar",
+     "optional": false,
+     "list": false,
+     "hasDefault": true
+    },
+    {
+     "name": "updatedAt",
+     "type": "DateTime",
+     "kind": "scalar",
+     "optional": false,
+     "list": false,
+     "hasDefault": true,
+     "doc": "When this row last changed (kept by a database trigger)."
+    },
+    {
+     "name": "version",
+     "type": "Int",
+     "kind": "scalar",
+     "optional": false,
+     "list": false,
+     "hasDefault": true,
+     "doc": "Goes up by one on every real change (kept by a database trigger)."
+    }
+   ]
+  },
+  {
+   "name": "OrderRecord",
+   "doc": "A purchase completed for the business outside our purchase orders: an online order for supplies, a sample, a tool. What was bought, from whom, for how much, and where it is in delivery. Money figures are as the merchant's confirmation states them; nothing here is calculated.",
+   "idField": "id",
+   "fields": [
+    {
+     "name": "id",
+     "type": "String",
+     "kind": "scalar",
+     "optional": false,
+     "list": false,
+     "id": true,
+     "hasDefault": true
+    },
+    {
+     "name": "merchant",
+     "type": "String",
+     "kind": "scalar",
+     "optional": false,
+     "list": false
+    },
+    {
+     "name": "orderNumber",
+     "type": "String",
+     "kind": "scalar",
+     "optional": false,
+     "list": false,
+     "doc": "The merchant's order number."
+    },
+    {
+     "name": "orderedAt",
+     "type": "DateTime",
+     "kind": "scalar",
+     "optional": false,
+     "list": false
+    },
+    {
+     "name": "items",
+     "type": "Json",
+     "kind": "scalar",
+     "optional": false,
+     "list": false,
+     "doc": "[{ description, quantity, unitPriceCents?, sku?, url? }]"
+    },
+    {
+     "name": "currency",
+     "type": "String",
+     "kind": "scalar",
+     "optional": false,
+     "list": false,
+     "hasDefault": true
+    },
+    {
+     "name": "subtotalCents",
+     "type": "Int",
+     "kind": "scalar",
+     "optional": true,
+     "list": false
+    },
+    {
+     "name": "shippingCents",
+     "type": "Int",
+     "kind": "scalar",
+     "optional": true,
+     "list": false
+    },
+    {
+     "name": "taxCents",
+     "type": "Int",
+     "kind": "scalar",
+     "optional": true,
+     "list": false
+    },
+    {
+     "name": "totalCents",
+     "type": "Int",
+     "kind": "scalar",
+     "optional": false,
+     "list": false
+    },
+    {
+     "name": "shipTo",
+     "type": "String",
+     "kind": "scalar",
+     "optional": true,
+     "list": false,
+     "doc": "Where it ships, as on the confirmation."
+    },
+    {
+     "name": "carrier",
+     "type": "String",
+     "kind": "scalar",
+     "optional": true,
+     "list": false
+    },
+    {
+     "name": "trackingNumber",
+     "type": "String",
+     "kind": "scalar",
+     "optional": true,
+     "list": false
+    },
+    {
+     "name": "estimatedDelivery",
+     "type": "DateTime",
+     "kind": "scalar",
+     "optional": true,
+     "list": false,
+     "doc": "The merchant's delivery estimate."
+    },
+    {
+     "name": "deliveredAt",
+     "type": "DateTime",
+     "kind": "scalar",
+     "optional": true,
+     "list": false
+    },
+    {
+     "name": "status",
+     "type": "String",
+     "kind": "scalar",
+     "optional": false,
+     "list": false,
+     "hasDefault": true,
+     "doc": "ORDERED, SHIPPED, DELIVERED, CANCELLED or RETURNED."
+    },
+    {
+     "name": "notes",
+     "type": "String",
+     "kind": "scalar",
+     "optional": true,
+     "list": false
+    },
+    {
+     "name": "deletedAt",
+     "type": "DateTime",
+     "kind": "scalar",
+     "optional": true,
+     "list": false,
+     "doc": "Set when it was undone or entered by mistake. Nothing is hard-deleted."
+    },
+    {
+     "name": "createdAt",
+     "type": "DateTime",
+     "kind": "scalar",
+     "optional": false,
+     "list": false,
+     "hasDefault": true
+    },
+    {
+     "name": "updatedAt",
+     "type": "DateTime",
+     "kind": "scalar",
+     "optional": false,
+     "list": false,
+     "hasDefault": true,
+     "doc": "When this row last changed (kept by a database trigger)."
+    },
+    {
+     "name": "version",
+     "type": "Int",
+     "kind": "scalar",
+     "optional": false,
+     "list": false,
+     "hasDefault": true,
+     "doc": "Goes up by one on every real change (kept by a database trigger)."
+    }
+   ]
   }
  ],
  "enums": [
@@ -8112,7 +8457,8 @@
     "CHAT",
     "EMAIL",
     "SYSTEM",
-    "MANUAL"
+    "MANUAL",
+    "API"
    ]
   },
   {
@@ -8128,7 +8474,8 @@
    "values": [
     "CHAT",
     "MANUAL",
-    "SYSTEM"
+    "SYSTEM",
+    "API"
    ]
   },
   {
