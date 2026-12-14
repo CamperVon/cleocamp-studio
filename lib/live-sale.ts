@@ -33,7 +33,8 @@ import { shopifyGraphQL } from '@/lib/integrations/shopify'
  * One line of a sale. `note` prints under the item on the invoice, the order
  * and the packing slip ("* extra holes punched in", Cleo, 20 Nov 2026).
  */
-export type SaleLine = { shopifyVariantId: string; label: string; quantity: number; priceOverride?: number | null; noStock?: boolean; note?: string | null }
+/** service: a one-off charge for work, not goods (a custom dye, 14 Dec 2026). It leaves stock alone and never ships. */
+export type SaleLine = { shopifyVariantId: string; label: string; quantity: number; priceOverride?: number | null; noStock?: boolean; service?: boolean; note?: string | null }
 
 /** A line's note as Shopify carries it: a line item property. Pure. */
 export function lineNoteAttributes(note: string | null | undefined): Array<{ key: string; value: string }> {
@@ -261,7 +262,7 @@ export function draftInput(email: string, lines: SaleLine[], note: string, opts:
       const price = l.priceOverride != null ? { amount: l.priceOverride.toFixed(2), currencyCode: 'USD' } : null
       if (l.noStock) {
         if (!price) throw new Error(`${l.label} has no price. A line that leaves stock alone needs one.`)
-        return { title: l.label, quantity: l.quantity, originalUnitPriceWithCurrency: price, taxable: !opts.taxExempt, requiresShipping: true, ...(lineDiscount ? { appliedDiscount: lineDiscount } : {}), ...(attrs(l) ? { customAttributes: attrs(l) } : {}) }
+        return { title: l.label, quantity: l.quantity, originalUnitPriceWithCurrency: price, taxable: !opts.taxExempt, requiresShipping: !l.service, ...(lineDiscount ? { appliedDiscount: lineDiscount } : {}), ...(attrs(l) ? { customAttributes: attrs(l) } : {}) }
       }
       return { variantId: gid(l.shopifyVariantId), quantity: l.quantity, ...(price ? { priceOverride: price } : {}), ...(lineDiscount ? { appliedDiscount: lineDiscount } : {}), ...(attrs(l) ? { customAttributes: attrs(l) } : {}) }
     }),

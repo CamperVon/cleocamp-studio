@@ -545,6 +545,10 @@ export const WHATS_NEW: Update[] = [
     on: '2026-12-15', path: '/agent-changes',
     title: 'Poke\'s PO and stock updates apply now',
     text: 'Agent changes page: when Poke marks a PO paid or received, logs stock, or changes a component, it now goes straight in instead of waiting for a tap, since Brandon already told Poke. Each one is still listed there with Poke\'s reason, and can be undone. The switch is on the Claude Connector page ("PO, stock and component changes apply without approval"). Mouse works exactly as before for everyone.',
+  },  {
+    on: '2026-12-14', path: '/',
+    title: 'Invoices for a service',
+    text: 'Mouse can now invoice work that is not a product on the site, like a custom tee dye, at the price you give. It takes no stock and nothing ships.',
   },
 ]
 

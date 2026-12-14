@@ -1188,6 +1188,18 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/core/write.ts`, `lib/core/entities.ts`, `lib/core/mcp-tools.ts`, `lib/core/http.ts`, `app/(main)/connector/page.tsx`, `app/(main)/agent-changes/page.tsx`, `prisma/migrations/20261215000000_apply_scope/` (grants it to one client; no schema change), `tests/agent-writes.test.ts`, `AGENT_ACCESS.md`.
 - **Needs:** Shopify only through the stock operation's existing write-through. No email.
 
+### Customer invoices for work, not goods
+- **Problem:** the assistant's customer invoice took only catalogue variants, so a one-off charge for work (a custom dye, an alteration) could not be invoiced at all, and putting a real product on at the agreed price would have taken stock that never moved.
+- **Change:** the invoice tool takes `serviceItems`, each with the words and price the person gave (`serviceLines` refuses one with no price or no description, so nothing is guessed). They go to Shopify as custom lines that take no stock and need no shipping; an invoice of services only is handed over, with a link to pay. They work alongside goods, discounts and the no-tax option.
+- **Files:** `lib/service-lines.ts`, `lib/live-sale.ts` (`SaleLine.service`, `requiresShipping`), `lib/mouse/tools.ts` (`invoice_live_sale`), `tests/service-lines.test.ts`.
+- **Needs:** Shopify.
+
+### A PO email says truthfully what it did to the order
+- **Problem:** sending a copy of a purchase order that had already gone out always replied "marked sent, ordered today", though the order kept its status and its real date. The assistant repeated that, told the person the order date had been overwritten, and logged a bug that did not exist.
+- **Change:** `poSentState` words the reply from the order as it was: a draft is marked sent (dated today, or keeping a date it already had); an order already sent says the copy changed nothing on it, its date included.
+- **Files:** `lib/po-sent-state.ts`, `lib/mouse/tools.ts` (`send_purchase_order`), `tests/po-sent-state.test.ts`.
+- **Needs:** email.
+
 ---
 
 ## Setup notes for a new install

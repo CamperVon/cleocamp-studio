@@ -3847,6 +3847,7 @@ export const TOOLS: Record<string, Tool> = {
         }
       }
 
+      const { poSentState } = await import('@/lib/po-sent-state')
       // Only a draft moves to SENT: re-sending an order already part received
       // must not wind its status back.
       await db.$transaction([
@@ -3891,8 +3892,8 @@ export const TOOLS: Record<string, Tool> = {
         componentKickoff: kickoffs.length ? kickoffs : undefined,
         tellTheUser:
           (internal
-            ? `Sent PO ${po.poNumber} for ${po.vendor.name} to ${to.join(', ')}${cc.length ? `, cc ${cc.join(', ')}` : ''}. Marked SENT, ordered today.${withFiles}`
-            : `Sent PO ${po.poNumber} to ${po.vendor.name} (${po.vendor.email}), cc Cleo and Brandon. Marked SENT.${withFiles}`) +
+            ? `Sent PO ${po.poNumber} for ${po.vendor.name} to ${to.join(', ')}${cc.length ? `, cc ${cc.join(', ')}` : ''}. ${poSentState(po.status, po.orderedAt)}${withFiles}`
+            : `Sent PO ${po.poNumber} to ${po.vendor.name} (${po.vendor.email}), cc Cleo and Brandon. ${poSentState(po.status, po.orderedAt)}${withFiles}`) +
           (newTodos.length
             ? ` Also filed ${newTodos.length} component ${newTodos.length === 1 ? 'todo' : 'todos'} this order needs to get going: ` +
               newTodos.map((l) => `${l.componentName}${l.orderBy ? ` by ${l.orderBy.toISOString().slice(0, 10)}` : ''}`).join(', ') + '.'
@@ -4793,7 +4794,10 @@ export const TOOLS: Record<string, Tool> = {
         'is open (shipped or handed over?): ask "Shall I send it?" (D71, 12 Nov 2026). If it later turns out she ' +
         'already has the goods, that is mark_handed_over, at once. Do NOT ' +
         'also log an inventory event — the Shopify order moves the stock, and logging it too ' +
-        'would count the sale twice. A whole order given away (all at $0) is gift_items, not this; one free piece alongside paid ones is a 0 price here.',
+        'would count the sale twice. A whole order given away (all at $0) is gift_items, not this; one free piece alongside paid ones is a 0 price here. ' +
+        'A charge for WORK rather than goods (a custom dye, an alteration: Jane, 14 Dec 2026) is serviceItems, with the words ' +
+        'and the price the person gave: it takes no stock, never ships, and an invoice of services only is handed over. ' +
+        'Never stand a real product in for a service: that would take stock that never moved.',
       input_schema: {
         type: 'object',
         properties: {
@@ -4813,6 +4817,19 @@ export const TOOLS: Record<string, Tool> = {
               required: ['productVariantId'],
             },
           },
+          serviceItems: {
+            type: 'array' as const,
+            description: 'Work charged for, not goods from the catalogue ("custom tee dye"). Each needs the price the person named; never set one yourself.',
+            items: {
+              type: 'object' as const,
+              properties: {
+                description: str('What the work is, in the words the person gave ("Custom tee dye"). Printed on the invoice.'),
+                price: num('Unit price in dollars, exactly as the person named it.'),
+                quantity: num('How many. Default 1.'),
+              },
+              required: ['description', 'price'],
+            },
+          },
           freeShipping: { type: 'boolean' as const, description: 'Shipped only: true ONLY when the person says no shipping charge ("free shipping", "no shipping"). The invoice carries free shipping, so she pays nothing for it at checkout. Pass it again on the send call.' },
           friendsAndFamily: { type: 'boolean' as const, description: 'true when the person says Friends and Family: 20% off, applied by Shopify. Do not also pass prices.' },
           amountOff: num('Dollars off the whole invoice, ONLY the amount the person named ("take $14 off"). Shopify takes it off after any Friends and Family discount; tax is then on the lower amount. Never work one out yourself, and never to make a total come to a figure: if they name a total, ask what to take off. Pass it again on the send call.'),
@@ -4826,7 +4843,7 @@ export const TOOLS: Record<string, Tool> = {
             description: 'Leave out to draft. true only after a person has seen the priced invoice in the chat and said to send it.',
           },
         },
-        required: ['customerName', 'customerEmail', 'items'],
+        required: ['customerName', 'customerEmail'],
       },
     },
     run: async (i) => {
@@ -4844,7 +4861,10 @@ export const TOOLS: Record<string, Tool> = {
         return { sent: false, reason: 'That is one of our own addresses. Ask for the customer\'s email.' }
       }
       const items = Array.isArray(i.items) ? i.items : []
-      if (!items.length) return { sent: false, reason: 'Nothing to invoice. Ask what was sold.' }
+      const { serviceLines } = await import('@/lib/service-lines')
+      const svc = serviceLines(i.serviceItems)
+      if (!svc.ok) return { sent: false, reason: svc.reason }
+      if (!items.length && !svc.lines.length) return { sent: false, reason: 'Nothing to invoice. Ask what was sold.' }
       const variants = await db.productVariant.findMany({
         where: { id: { in: items.map((x: { productVariantId: string }) => String(x.productVariantId)) } },
         include: { product: { select: { name: true, retailPriceCents: true } }, colorway: { select: { customerName: true } } },
@@ -4882,6 +4902,7 @@ export const TOOLS: Record<string, Tool> = {
         const onHand = v.onHandQty === null ? null : Number(v.onHandQty)
         if (onHand !== null && onHand < qty) stockNotes.push(`${label}: Shopify last showed ${onHand} in stock, fewer than ${qty} — say so before sending.`)
       }
+      lines.push(...svc.lines)
       const { quoteLiveSale, invoiceLiveSale } = await import('@/lib/live-sale')
       const { FRIENDS_AND_FAMILY } = await import('@/lib/friends-family')
       const ff = i.friendsAndFamily === true
@@ -4905,7 +4926,8 @@ export const TOOLS: Record<string, Tool> = {
       const copy = (Array.isArray(i.alsoCopy) ? i.alsoCopy : []).map((x: unknown) => String(x).trim().toLowerCase()).filter(Boolean)
       const badCopy = copy.find((x: string) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x))
       if (badCopy) return { sent: false, reason: `"${badCopy}" is not an email address. Ask again.` }
-      const handed = i.handedOver === true
+      // Work alone never ships: an invoice of services only is handed over.
+      const handed = i.handedOver === true || (!items.length && svc.lines.length > 0)
       // No shipping charge on a shipped invoice (Cleo, 20 Nov 2026: Mouse
       // could not, and the draft for Abby Sage stopped). A $0 shipping line
       // on the draft is what checkout charges, so she pays nothing for it.
@@ -4958,7 +4980,7 @@ export const TOOLS: Record<string, Tool> = {
           to: `${name} <${email}>`,
           copied: ['studio@cleocamp.com (always)', ...copy],
           lines: quote.lines.map((l, n) => `${l.quantity} × ${l.label} at $${l.unitPrice.toFixed(2)}${
-            lines[n].noStock && !(items as Array<{ price?: number }>)[n]?.price ? " (the app's price — not in Shopify)" : l.priced === 'named' ? ' (price given in the chat)' : ' (retail)'}${lines[n].note ? `; note under it: "${lines[n].note}"` : ''}`),
+            lines[n].service ? ' (a service: no stock, nothing ships)' : lines[n].noStock && !(items as Array<{ price?: number }>)[n]?.price ? " (the app's price — not in Shopify)" : l.priced === 'named' ? ' (price given in the chat)' : ' (retail)'}${lines[n].note ? `; note under it: "${lines[n].note}"` : ''}`),
           ...(ff && ffOff ? { discount: `${FRIENDS_AND_FAMILY.title} ${FRIENDS_AND_FAMILY.percent}%: −$${ffOff.toFixed(2)}` } : {}),
           ...(quote.amountOff ? { amountOff: `$${quote.amountOff.toFixed(2)} off the invoice, as named in the chat` } : {}),
           ...(code && quote.codeOff != null ? { discountCode: `${code}${codeSummary ? ` (${codeSummary})` : ''}: −$${quote.codeOff.toFixed(2)}, applied by Shopify` } : {}),
