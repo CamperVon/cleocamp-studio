@@ -56,3 +56,51 @@ export function localNextCount(a: {
   if (a.type === 'RECEIVED' && !a.onShopify && a.earlierEvents === 0 && a.deltaQty > 0) return a.deltaQty
   return null
 }
+
+/**
+ * What a shelf count of finished goods means for the number Shopify sells.
+ *
+ * Shopify sells "available", which is what it has on hand minus what has
+ * sold and not yet shipped. A person counting the shelf counts on hand: the
+ * sold pieces are still sitting there until they go out. Until 14 Dec 2026 a
+ * count was written straight over "available", so every unshipped order was
+ * sold a second time. On 10 Dec Jane counted 4 Black S/M Tutus with 4 orders
+ * still to ship, and the app put all 4 back on sale.
+ *
+ * And a count can include pieces that are not in the studio at all. On 8 Dec
+ * Cleo confirmed her Tutu count included the 14 she had taken to the NYC
+ * pop-up; Mouse said nothing needed changing, and the 14 stayed on sale
+ * online for a week. `awayQty` is that part of the count, taken off here so
+ * it cannot be skipped.
+ *
+ * Returns the number to set Shopify's available to, or what must be asked
+ * first: when orders are waiting and nobody has said whether the count
+ * includes them, guessing either way is a wrong number. Pure.
+ */
+export function shelfCountTarget(a: {
+  counted: number
+  /** Pieces in the count that are not at the studio (a pop-up, consignment, a stylist). */
+  awayQty?: number
+  /** Sold on Shopify and not yet shipped, read just now. */
+  committed: number
+  /** Whether the count includes those sold-but-unshipped pieces. Unknown = ask. */
+  includesUnshipped?: boolean
+}): { target: number; explain: string } | { ask: string } {
+  const away = a.awayQty ?? 0
+  if (away < 0 || away > a.counted) return { ask: `${away} away from the studio does not fit a count of ${a.counted}. Ask what the count includes.` }
+  const here = a.counted - away
+  const awayText = away ? `${a.counted} counted, ${away} of them away from the studio, so ${here} here` : `${here} counted`
+  if (a.committed <= 0) return { target: here, explain: awayText }
+  if (a.includesUnshipped === undefined) {
+    return {
+      ask:
+        `Shopify has ${a.committed} sold and not yet shipped. Does the count of ${a.counted} include those, still on the ` +
+        `shelf waiting to go out? Ask, then call again with includesUnshipped.`,
+    }
+  }
+  if (!a.includesUnshipped) return { target: here, explain: `${awayText}; the ${a.committed} sold but unshipped were set aside and not counted` }
+  return {
+    target: here - a.committed,
+    explain: `${awayText}, less ${a.committed} sold but not yet shipped, leaves ${here - a.committed} for sale`,
+  }
+}

@@ -541,6 +541,11 @@ export const WHATS_NEW: Update[] = [
     title: 'Agents can read Mouse chats, if allowed',
     text: 'Claude Connector page: Poke can now look up what was said to Mouse and what Mouse did, to check things like a stock pull. Each agent has a row of switches for what it may read; tap "Chat history" to turn that off for one agent without stopping anything else. Each look-up shows in the list at the bottom with what was searched. Mouse works exactly as before.',
   },
+  {
+    on: '2026-12-14',
+    title: 'Counts now allow for unshipped orders',
+    text: 'When you give Mouse a shelf count and orders are still waiting to ship, she asks whether your count includes them, then sets Shopify to what is really free to sell. If a count includes pieces at a pop-up or a shop, say so and she takes them off in the same step.',
+  },
 ]
 
 /**

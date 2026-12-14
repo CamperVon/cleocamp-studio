@@ -5,7 +5,8 @@ import { db } from '@/lib/db'
 import { chooseDeliverTo } from '@/lib/po-deliver-to'
 import { DUPLICATE_WINDOW_MS, SAME_DELIVERY_WINDOW_MS, isRepeatOf, looksLikeSameDelivery } from '@/lib/inventory-duplicate'
 import { laMidnight } from '@/lib/dates'
-import { planVariantPush, isStaleCountRefusal, localNextCount } from '@/lib/stock-push'
+import { planVariantPush, isStaleCountRefusal, localNextCount, shelfCountTarget } from '@/lib/stock-push'
+import { tracksStockLeaving } from '@/lib/stock-away'
 import { poLineLabel, sortPoLines } from '@/lib/po'
 import { asDocLanguage } from '@/lib/po-strings'
 import { nearestId } from '@/lib/near-id'
@@ -129,6 +130,10 @@ export async function writeEvent(args: {
   atVendorId?: string
   /** SYSTEM for code's own entries (the nightly packing deduction); chat otherwise. */
   source?: 'CHAT' | 'SYSTEM'
+  /** COUNTED finished goods: pieces the count includes that are not at the studio. */
+  awayQty?: number
+  /** COUNTED finished goods: whether the count includes sold-but-unshipped pieces. */
+  includesUnshipped?: boolean
 }) {
   // deltaQty was typed as always-present and the input schema listed it as
   // required, but the tool's own description tells the model to give
@@ -234,6 +239,17 @@ export async function writeEvent(args: {
   // Shopify's live count rather than our cache — see lib/stock-push.ts. When
   // writing is off, or the variant has no Shopify link, there is nothing to
   // read and our own cache is the only baseline there is.
+  // A count that includes pieces away from the studio (a pop-up, consignment)
+  // counts only what is here. Without Shopify there is no unshipped figure
+  // to read, so that part is applied below, against Shopify's live count.
+  let countNote = ''
+  if (args.countedQty !== undefined && args.awayQty) {
+    if (args.awayQty < 0 || args.awayQty > args.countedQty) {
+      return { eventId: null, applied: false, error: `${args.awayQty} away does not fit a count of ${args.countedQty}. Ask what the count includes.` }
+    }
+    countNote = `${args.countedQty} counted, ${args.awayQty} of them away from the studio`
+    args = { ...args, countedQty: args.countedQty - args.awayQty, awayQty: 0 }
+  }
   let resolvedDelta = args.countedQty !== undefined ? args.countedQty - (cached ?? 0) : args.deltaQty!
   let next: number | null = localNextCount({
     cached, countedQty: args.countedQty, deltaQty: resolvedDelta, type: args.type, onShopify: !!v.shopifyInventoryItemId,
@@ -251,24 +267,34 @@ export async function writeEvent(args: {
     if (!studio?.shopifyLocationId) {
       return { eventId: null, applied: false, error: 'No Shopify location on file for the studio — cannot push. Run sync_shopify first.' }
     }
-    const { adjustInventory, fetchAvailableAt } = await import('@/lib/integrations/shopify')
+    const { adjustInventory, fetchStockAt } = await import('@/lib/integrations/shopify')
     const ledgerSum = Number((await db.inventoryEvent.aggregate({ where: { productVariantId: v.id }, _sum: { deltaQty: true } }))._sum.deltaQty ?? 0)
 
     // Twice at most: a sale can land between reading Shopify and writing to
     // it, and Shopify then refuses the write. Read again and redo it once.
     let pushed = false
     for (let attempt = 0; attempt < 2 && !pushed; attempt++) {
-      let live: number | null
+      let level: { available: number; committed: number } | null
       try {
-        live = await fetchAvailableAt(v.shopifyInventoryItemId, studio.shopifyLocationId)
+        level = await fetchStockAt(v.shopifyInventoryItemId, studio.shopifyLocationId)
       } catch (e) {
         return { eventId: null, applied: false, error: `Could not read Shopify's current count, so nothing was changed: ${(e as Error).message}. Safe to try again.` }
       }
-      if (live === null) {
+      if (level === null) {
         shopifyNote = 'not pushed — Shopify does not stock this at the studio location. Sync from Shopify first.'
         break
       }
-      const plan = planVariantPush({ live, ledger: ledgerSum, countedQty: args.countedQty, deltaQty: args.deltaQty })
+      const live = level.available
+      // A shelf count is what is physically here; Shopify sells what is here
+      // less what has sold and not shipped (lib/stock-push.ts shelfCountTarget).
+      let forSale = args.countedQty
+      if (args.countedQty !== undefined) {
+        const t = shelfCountTarget({ counted: args.countedQty, committed: level.committed, includesUnshipped: args.includesUnshipped })
+        if ('ask' in t) return { eventId: null, applied: false, needsAnswer: t.ask, error: `Not logged yet. ${t.ask}` }
+        forSale = t.target
+        if (t.target !== args.countedQty) countNote = [countNote, t.explain].filter(Boolean).join('; ')
+      }
+      const plan = planVariantPush({ live, ledger: ledgerSum, countedQty: forSale, deltaQty: args.deltaQty })
       resolvedDelta = plan.push
       next = plan.next
       drift = plan.drift
@@ -316,8 +342,8 @@ export async function writeEvent(args: {
       const event = await tx.inventoryEvent.create({
         data: {
           id: eventId, productVariantId: args.productVariantId, deltaQty: String(resolvedDelta),
-          countedQty: args.countedQty === undefined ? null : String(args.countedQty),
-          type: args.type as never, source: 'CHAT', note: args.note ?? null, createdById: currentActor(),
+          countedQty: args.countedQty === undefined ? null : String(next ?? args.countedQty),
+          type: args.type as never, source: 'CHAT', note: [args.note, countNote].filter(Boolean).join(' — ') || null, createdById: currentActor(),
         },
       })
       await tx.productVariant.update({
@@ -326,6 +352,7 @@ export async function writeEvent(args: {
       })
       return {
         eventId: event.id, name, newQty: next ?? 'still unknown', shopify: shopifyNote,
+        ...(countNote ? { counted: countNote } : {}),
         ...(next === null ? { tellTheUser: `Logged, but ${name} has never been counted, so its stock is still unknown. Ask for a count of what is there now.` } : {}),
       }
     })
@@ -646,6 +673,11 @@ export const TOOLS: Record<string, Tool> = {
         'shows them received and what is still owed stays true. When asked what a PO still owes, ' +
         'answer from the PO\'s received quantities, and check logged stock before ever saying ' +
         'nothing has arrived.\n\n' +
+        'A COUNT of finished goods is what is physically on the shelf. Shopify sells that less ' +
+        'what has sold and not shipped, so say whether the count includes unshipped orders ' +
+        '(includesUnshipped), and give awayQty for any counted pieces that are not at the ' +
+        'studio. Taking stock off to a pop-up, a shop or a trip is a MANUAL_ADJUST with a ' +
+        'negative deltaQty, logged when you are told, before anything else.\n\n' +
         'Where: logged stock is at the studio (Brandon, 25 Sept 2026: "If we are logging ' +
         'inventory it\'s studio"), and a component event with no place defaults there. Use ' +
         'atVendorId only when the person says the stock is at a vendor.',
@@ -670,6 +702,21 @@ export const TOOLS: Record<string, Tool> = {
           },
           deltaQty: num('Signed change. Negative for things leaving. Omit for COUNTED — give countedQty instead.'),
           countedQty: num('For COUNTED only: the absolute number stated, AT THE PLACE GIVEN — not a total across every place this component lives.'),
+          awayQty: num(
+            'For COUNTED finished goods only: how many of the counted pieces are NOT at the studio ' +
+            '(taken to a pop-up, on consignment at a shop, out with a stylist). Code takes them off ' +
+            'the count. Whenever a person says their count includes pieces somewhere else, give ' +
+            'that number here in the same call; never log the count and leave them for later ' +
+            '(14 Tutus at the NYC pop-up stayed on sale online for a week, Dec 2026, that way).',
+          ),
+          includesUnshipped: {
+            type: 'boolean' as const,
+            description:
+              'For COUNTED finished goods on Shopify: whether the shelf count includes pieces sold ' +
+              'online but not yet shipped. Code takes those off what Shopify sells when true. If ' +
+              'you do not know, leave it out: when orders are waiting the tool stops and tells you ' +
+              'what to ask.',
+          },
           note: str('Who it went to, why, anything worth keeping.'),
           purchaseOrderNumber: str('For RECEIVED on a purchase order: its number, e.g. "2362". Ticks the delivery off on the PO.'),
           separateDelivery: {
@@ -978,6 +1025,11 @@ export const TOOLS: Record<string, Tool> = {
         properties: {
           id: str("The item's id"),
           resolution: str('What happened — the answer, or what was done'),
+          stockUnchangedBecause: str(
+            'Only for an item tracking stock that left the studio (a pop-up, consignment), when ' +
+            'you have checked query_status events and no stock entry is needed: name the entry or ' +
+            'fact that shows it. Never to close it before the stock has come off.',
+          ),
           withoutRecording: {
             type: 'boolean' as const,
             description:
@@ -999,7 +1051,7 @@ export const TOOLS: Record<string, Tool> = {
     run: async (i) => {
       const found = await db.actionItem.findUnique({
         where: { id: i.id },
-        select: { id: true, resolved: true, title: true, createdAt: true },
+        select: { id: true, resolved: true, title: true, detail: true, createdAt: true, entityType: true, entityId: true },
       })
       if (!found) {
         const near = await nearItem(i.id)
@@ -1053,6 +1105,28 @@ export const TOOLS: Record<string, Tool> = {
               'already on the page. If they are meant to be skipped, because they ' +
               'are wrong or a later pull supersedes them, pass withoutRecording: true and ' +
               'say which in the resolution.',
+          }
+        }
+      }
+
+      // Stock that still has to come off (a pop-up, consignment) is answered by
+      // the stock entry, not by the question going away. See lib/stock-away.ts.
+      if (!i.stockUnchangedBecause && tracksStockLeaving(`${found.title}\n${found.detail ?? ''}`)) {
+        // A stock entry taking something off since the item was raised, on the
+        // product or variant it is about when it names one.
+        const about = found.entityId && found.entityType === 'PRODUCT' ? { productVariant: { productId: found.entityId } }
+          : found.entityId && found.entityType === 'PRODUCT_VARIANT' ? { productVariantId: found.entityId }
+          : {}
+        const logged = await db.inventoryEvent.count({ where: { createdAt: { gte: found.createdAt }, source: 'CHAT', deltaQty: { lt: 0 }, ...about } })
+        if (!logged) {
+          return {
+            resolved: false,
+            error:
+              `"${found.title.slice(0, 80)}" tracks stock leaving the studio, and no stock entry has been ` +
+              'logged since it was raised. Take the pieces off first (log_inventory_event, MANUAL_ADJUST ' +
+              'with a negative deltaQty, or a COUNTED with awayQty) and then resolve it. If no change is ' +
+              'really needed, check query_status events to be sure, then pass stockUnchangedBecause with ' +
+              'the entry or fact that shows it.',
           }
         }
       }
