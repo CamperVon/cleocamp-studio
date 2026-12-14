@@ -1015,6 +1015,11 @@ model ChatMessage {
   threadId       String
   role           ChatRole
   content        String
+  /// Who typed a USER message, from their own sign-in, WhatsApp number or
+  /// Say link at the moment it was sent (14 Dec 2026). Null on Mouse's
+  /// replies, on anything sent with the shared password, and on every message
+  /// from before that day: sender unknown, never guessed from the words.
+  personId       String?
   toolCallsJson  Json?
   /// Per-request model/token usage and stop reason; no prompts or credentials.
   agentUsageJson Json?
@@ -1033,6 +1038,8 @@ model ChatMessage {
   version   Int      @default(1)
 
   @@index([threadId, createdAt])
+  @@index([createdAt])
+  @@index([personId, createdAt])
 }
 
 /// A file Cleo (or Brandon or Jane) dropped into chat for Studio Mouse to
@@ -2390,6 +2397,10 @@ model McpCall {
   /// Which door the call came through: "mcp" (/api/mcp) or "v1" (/api/v1).
   /// Also what per-client rate limits are counted from.
   surface    String   @default("mcp")
+  /// For reads of conversations with Mouse only (14 Dec 2026): what was
+  /// asked and how much came back: query (secrets scrubbed), date range,
+  /// person, thread or entity, result count. Never the answer itself.
+  detail     Json?
 
   @@index([createdAt])
   @@index([clientId, createdAt])

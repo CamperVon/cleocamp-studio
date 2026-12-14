@@ -4,6 +4,8 @@ import { runSummary, SUMMARIES } from '@/lib/core/summaries'
 import { tool, ToolError, type McpTool, type ToolContext } from '@/lib/mcp/tools'
 import { getResearchTask, listResearchTasks, ResearchError } from '@/lib/core/research'
 import { getWrite, listOperations, OPERATIONS, performWrite, WriteError, type Writer } from '@/lib/core/write'
+import { auditDetail, getChatThread, listRecentChatThreads, searchChatHistory } from '@/lib/core/chats'
+import { ruleFor, findModel } from '@/lib/core/entities'
 
 /**
  * The general read tools over lib/core, for clients holding their own key
@@ -26,6 +28,12 @@ const params = (o: Record<string, string | number | boolean | undefined | null>)
   const p = new URLSearchParams()
   for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== null && v !== '') p.set(k, String(v))
   return p
+}
+
+/** A generic read of a conversation table is logged like the chat tools are. */
+function auditChatTable(ctx: ToolContext, tool: string, entity: string, args: Record<string, unknown>, count: number) {
+  const m = findModel(entity)
+  if (m && ruleFor(m.name).scope === 'chats' && ctx.audit) ctx.audit.detail = auditDetail(tool, { ...args, entity: m.name }, count)
 }
 
 export const describeSchema = tool({
@@ -59,10 +67,12 @@ export const queryRecords = tool({
     limit: z.number().int().min(1).max(200).optional().describe('Rows per page, default 50'),
     cursor: z.string().optional(),
   },
-  run: async (tx, i, ctx) => wrap(() => {
+  run: async (tx, i, ctx) => wrap(async () => {
     const p = params({ q: i.q, updated_since: i.updated_since, limit: i.limit ?? 50, cursor: i.cursor })
     for (const [k, v] of Object.entries(i.filters ?? {})) p.set(k, v)
-    return listRecords(tx, i.entity, p, readerOf(ctx), 200)
+    const r = await listRecords(tx, i.entity, p, readerOf(ctx), 200)
+    auditChatTable(ctx, 'query_records', i.entity, { query: [i.q, JSON.stringify(i.filters ?? {})].filter(Boolean).join(' ') }, r.data.length)
+    return r
   }),
 })
 
@@ -76,7 +86,11 @@ export const getRecordTool = tool({
     entity: z.string(), id: z.string().describe('The id, or the value of the field named in by'),
     by: z.string().optional(), include: z.string().optional().describe('Comma-separated related lists or parents'),
   },
-  run: async (tx, i, ctx) => wrap(() => getRecord(tx, i.entity, i.id, params({ by: i.by, include: i.include }), readerOf(ctx))),
+  run: async (tx, i, ctx) => wrap(async () => {
+    const r = await getRecord(tx, i.entity, i.id, params({ by: i.by, include: i.include }), readerOf(ctx))
+    auditChatTable(ctx, 'get_record', i.entity, { query: i.id }, 1)
+    return r
+  }),
 })
 
 export const changesSinceTool = tool({
@@ -190,4 +204,83 @@ export const getResearchTaskTool = tool({
   },
 })
 
-export const AGENT_TOOLS = [describeSchema, queryRecords, getRecordTool, changesSinceTool, summaryTool, listResearchTasksTool, getResearchTaskTool, listOperationsTool, makeChange, checkChange] as McpTool[]
+// ── conversations with Mouse (14 Dec 2026), "chats" scope ──────────────
+
+const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
+const PROVENANCE = 'Every message carries thread_id, message_id, timestamp (UTC) and la_time, role, and sender: a name only where the message ' +
+  'itself was tagged (from 14 Dec 2026), "Studio Mouse" for its replies, otherwise "unknown". conversation_of says whose main chat it is, which is ' +
+  'not proof of who typed a message: never name a sender the record does not. Long text comes as a marked excerpt (text_is_excerpt); withheld lists ' +
+  'what was taken out (passwords, keys, cards, bank details, id numbers; emails and phone numbers too without the contacts scope).'
+
+export const searchChatHistoryTool = tool({
+  name: 'search_chat_history',
+  title: 'Search conversations with Mouse',
+  description:
+    'Find what Brandon, Cleo or Jane said to Studio Mouse and what Mouse replied, by words in the message text (user and assistant). Best ' +
+    'match first: more of the words, then the whole query as written, then newest. "quoted phrases" count as one word. match "most" (default) ' +
+    'needs at least half the words; "all" needs every one. Dates are Los Angeles calendar days, inclusive. person filters to messages tagged ' +
+    'with that person or in their conversation. Practice chats are left out unless include_practice. No match is an empty list, not an error. ' +
+    PROVENANCE + ' Read-only. Example: {"query":"Yesterday Tomorrow","date_from":"2026-12-01","date_to":"2026-12-13"}.',
+  input: {
+    query: z.string().min(1).max(300).describe('Words to find, e.g. "Yesterday Tomorrow pull list"'),
+    date_from: ymd.describe('First day, YYYY-MM-DD (Los Angeles)'),
+    date_to: ymd.describe('Last day, YYYY-MM-DD (Los Angeles), inclusive'),
+    person: z.string().max(80).optional().describe('A person\'s name or id, e.g. "Jane"'),
+    role: z.enum(['user', 'assistant']).optional().describe('Only what people said (user) or only Mouse (assistant)'),
+    match: z.enum(['most', 'all']).optional(),
+    include_practice: z.boolean().optional(),
+    full_text: z.boolean().optional().describe('Whole message text instead of an excerpt for long messages'),
+    limit: z.number().int().min(1).max(50).optional().describe('Results per page, default 10'),
+    cursor: z.string().optional().describe('next_cursor from the previous page of the same search'),
+  },
+  run: async (tx, i, ctx) => wrap(async () => {
+    const r = await searchChatHistory(tx, i, readerOf(ctx))
+    if (ctx.audit) ctx.audit.detail = auditDetail('search_chat_history', i, r.count)
+    return r
+  }),
+})
+
+export const getChatThreadTool = tool({
+  name: 'get_chat_thread',
+  title: 'Read a conversation with Mouse',
+  description:
+    'One conversation with Studio Mouse in the order it happened, a page at a time, with timestamps, files attached (name, type, size; never ' +
+    'the file itself) and what Mouse did on each reply (actions: each tool it ran and whether it worked; the tool\'s input needs the pii scope). ' +
+    'Give around_message_id (from search_chat_history) to centre the page on that message. ' + PROVENANCE + ' Read-only.',
+  input: {
+    thread_id: z.string().min(1),
+    around_message_id: z.string().optional(),
+    limit: z.number().int().min(1).max(100).optional().describe('Messages per page, default 20'),
+    cursor: z.string().optional(),
+    full_text: z.boolean().optional().describe('Default true here; false gives excerpts of long messages'),
+  },
+  run: async (tx, i, ctx) => wrap(async () => {
+    const r = await getChatThread(tx, i, readerOf(ctx))
+    if (ctx.audit) ctx.audit.detail = auditDetail('get_chat_thread', i, r.messages.length)
+    return r
+  }),
+})
+
+export const listRecentChatThreadsTool = tool({
+  name: 'list_recent_chat_threads',
+  title: 'List recent conversations with Mouse',
+  description:
+    'Conversations with Studio Mouse that had messages in a date range, most recently active first: whose conversation it is (where tagged), ' +
+    'first and last message times, how many messages, and the first thing said. Read one with get_chat_thread. Read-only.',
+  input: {
+    date_from: ymd, date_to: ymd,
+    person: z.string().max(80).optional(),
+    include_practice: z.boolean().optional(),
+    limit: z.number().int().min(1).max(50).optional().describe('Conversations per page, default 10'),
+    cursor: z.string().optional(),
+  },
+  run: async (tx, i, ctx) => wrap(async () => {
+    const r = await listRecentChatThreads(tx, i, readerOf(ctx))
+    if (ctx.audit) ctx.audit.detail = auditDetail('list_recent_chat_threads', i, r.count)
+    return r
+  }),
+})
+
+export const CHAT_TOOLS = [searchChatHistoryTool, getChatThreadTool, listRecentChatThreadsTool] as McpTool[]
+
+export const AGENT_TOOLS = [describeSchema, queryRecords, getRecordTool, changesSinceTool, summaryTool, ...CHAT_TOOLS, listResearchTasksTool, getResearchTaskTool, listOperationsTool, makeChange, checkChange] as McpTool[]

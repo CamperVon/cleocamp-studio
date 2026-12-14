@@ -42,6 +42,11 @@ export type ToolContext = {
   origin?: string
   /** Runs a Mouse tool for make_change (lib/core/write.ts); injected in tests. */
   runTool?: import('@/lib/core/write').ToolRunner
+  /**
+   * Filled by a tool that reads conversations with Mouse (lib/core/chats.ts):
+   * what was asked and how many results, for the call log. Fresh per call.
+   */
+  audit?: { detail?: unknown }
 }
 
 export type McpTool<S extends z.ZodRawShape = z.ZodRawShape> = {

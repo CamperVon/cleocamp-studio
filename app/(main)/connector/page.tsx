@@ -3,7 +3,8 @@ import { Card, Empty, Fold, Page } from '@/app/ui/primitives'
 import { FROM_CLAUDE_TITLE } from '@/lib/mcp/tell'
 import { PageChat } from '@/app/ui/page-chat'
 import { recentTold, replyQuote, SHOWN_DAYS } from '@/lib/mcp/told-view'
-import { disconnect, revokeKey, setClientActive } from './actions'
+import { disconnect, revokeKey, setClientActive, setClientScope } from './actions'
+import { SCOPES } from '@/lib/core/entities'
 import { IssueKey } from './issue-key'
 
 export const dynamic = 'force-dynamic'
@@ -15,6 +16,26 @@ const when = (d: Date) => d.toLocaleString('en-US', { timeZone: 'America/Los_Ang
  * every look-up they made. The log keeps the tool, the time and whether it
  * worked, never what was asked or answered.
  */
+/** A chat-history read in a line: what was asked and how many came back. */
+function chatLine(detail: unknown): string | null {
+  if (!detail || typeof detail !== 'object') return null
+  const d = detail as Record<string, unknown>
+  const bits = [
+    d.query ? `"${String(d.query)}"` : null,
+    d.thread_id ? `conversation ${String(d.thread_id).slice(0, 10)}…` : null,
+    d.date_from || d.date_to ? `${d.date_from ?? '…'} to ${d.date_to ?? '…'}` : null,
+    d.person ? `person ${String(d.person)}` : null,
+    typeof d.result_count === 'number' ? `${d.result_count} back` : null,
+  ].filter(Boolean)
+  return bits.length ? `Chat history: ${bits.join(' · ')}` : null
+}
+
+/** What each scope lets a client read, in the team's words. */
+const SCOPE_LABELS: Record<(typeof SCOPES)[number], string> = {
+  read: 'Records', contacts: 'Contact details', pii: 'Customers', correspondence: 'Email and texts',
+  chats: 'Chat history', system: 'App logs', write: 'Make changes',
+}
+
 export default async function Connector() {
   const now = new Date()
   const [live, calls, people, told, clients] = await Promise.all([
@@ -86,7 +107,7 @@ export default async function Connector() {
         </Fold>
       </Card>
       <Card title={`Agents with their own key (${clients.length})`}>
-        <p className="px-4 pt-3 text-xs text-muted sm:px-5">They read Studio Mouse through /api/v1 or /api/mcp with a key issued here, by what each is allowed to see. Nothing they do changes a record yet. Switching one off, or revoking its key, touches no one else: Mouse and the app never use a key.</p>
+        <p className="px-4 pt-3 text-xs text-muted sm:px-5">They read Studio Mouse through /api/v1 or /api/mcp with a key issued here, by what each is allowed to see. Changes they ask for go through the Agent changes page. Switching one off, or revoking its key, touches no one else: Mouse and the app never use a key.</p>
         <ul className="divide-y divide-line">
           {clients.map((c) => (
             <li key={c.id} className="px-4 py-3 text-sm sm:px-5">
@@ -97,7 +118,22 @@ export default async function Connector() {
                 </span>
               }>
                 <div className="space-y-3 px-4 pb-3 sm:px-5">
-                  <p className="text-xs text-muted">Can read: {c.scopes.join(', ')} · up to {c.rateLimitPerMinute} calls a minute</p>
+                  <p className="text-xs text-muted">Up to {c.rateLimitPerMinute} calls a minute. Tap one to switch it on or off; the key keeps working for the rest.</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {SCOPES.map((s) => {
+                      const on = c.scopes.includes(s)
+                      return (
+                        <form key={s} action={setClientScope}>
+                          <input type="hidden" name="clientId" value={c.id} />
+                          <input type="hidden" name="scope" value={s} />
+                          <input type="hidden" name="on" value={on ? '0' : '1'} />
+                          <button type="submit" className={`rounded-full border px-2.5 py-1 text-xs ${on ? 'border-accent text-accent' : 'border-line text-muted line-through'}`}>
+                            {SCOPE_LABELS[s]}
+                          </button>
+                        </form>
+                      )
+                    })}
+                  </div>
                   {c.keys.length ? (
                     <ul className="space-y-1.5">
                       {c.keys.map((k) => (
@@ -134,7 +170,7 @@ export default async function Connector() {
             <ul className="divide-y divide-line">
               {calls.map((c) => (
                 <li key={c.id} className="flex items-baseline justify-between gap-3 px-4 py-2 text-sm sm:px-5">
-                  <span className="font-mono text-xs">{c.tool}{clients.some((x) => x.id === c.clientId) ? <span className="font-sans text-muted"> · {clients.find((x) => x.id === c.clientId)!.name}</span> : null}</span>
+                  <span className="font-mono text-xs">{c.tool}{clients.some((x) => x.id === c.clientId) ? <span className="font-sans text-muted"> · {clients.find((x) => x.id === c.clientId)!.name}</span> : null}{chatLine(c.detail) ? <span className="block font-sans text-muted">{chatLine(c.detail)}</span> : null}</span>
                   <span className="text-xs text-muted">
                     {c.ok ? 'ok' : <span className="text-warn">{c.errorKind ?? 'failed'}</span>} · {c.durationMs} ms · {when(c.createdAt)}
                   </span>

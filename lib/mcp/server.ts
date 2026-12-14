@@ -18,7 +18,9 @@ import { seesContacts } from '@/lib/core/entities'
  * Every tool runs inside a transaction set READ ONLY, so Postgres refuses any
  * write a tool might make, whatever its code says. Every answer is scrubbed
  * (lib/mcp/scrub.ts). Every call is logged as tool, time, duration and ok or
- * an error category: never the arguments, never the answer.
+ * an error category: never the answer, and never the arguments except for
+ * reads of conversations with Mouse, whose query, date range and result
+ * count are kept (scrubbed) so a person can see who read what.
  */
 
 type Db = PrismaClient
@@ -37,6 +39,8 @@ export async function runTool(db: Db, t: McpTool, args: unknown, caller: Pick<Ca
   const started = Date.now()
   let ok = false
   let errorKind: string | null = null
+  const audit: { detail?: unknown } = {}
+  ctx = { ...ctx, audit }
   try {
     const result = t.writes
       // tell_mouse / tell_claude_code: they write, so no read-only transaction.
@@ -56,7 +60,7 @@ export async function runTool(db: Db, t: McpTool, args: unknown, caller: Pick<Ca
     return { isError: true, content: [{ type: 'text' as const, text: message }] }
   } finally {
     // Best effort: a failed log line never costs the answer.
-    await db.mcpCall.create({ data: { tool: t.name, ok, errorKind, durationMs: Date.now() - started, clientId: caller.clientId, personId: caller.personId } })
+    await db.mcpCall.create({ data: { tool: t.name, ok, errorKind, durationMs: Date.now() - started, clientId: caller.clientId, personId: caller.personId, ...(audit.detail ? { detail: audit.detail as never } : {}) } })
       .catch((e) => console.error('[mcp] could not log the call', e))
   }
 }
@@ -78,7 +82,8 @@ export const AGENT_INSTRUCTIONS =
   'Studio Mouse is the internal admin app of Cleo Camp, a small apparel brand in Los Angeles. These tools read its records, and make_change ' +
   'changes them through the same tools Mouse uses: some changes apply at once, others wait for Brandon, Cleo or Jane to approve (check_change). ' +
   'describe_schema lists every table you can read with its fields and what they mean; query_records and get_record read any of them; ' +
-  'changes_since is the change feed for keeping a copy current; summary runs the same calculations the app uses (reorder math, inventory ' +
+  'changes_since is the change feed for keeping a copy current; search_chat_history, get_chat_thread and list_recent_chat_threads read what ' +
+  'Brandon, Cleo and Jane said to Mouse and what Mouse replied and did (with the "chats" scope; a sender is named only where the message was tagged, otherwise "unknown"); summary runs the same calculations the app uses (reorder math, inventory ' +
   'position, open and late POs, component costs and stock, vendor spend, margins, cash inputs). Quote those numbers as they are rather than ' +
   'working them out yourself. Research tasks Mouse hands out: list_research_tasks, get_research_task, then make_change with ' +
   'ask_research_question or post_research_report, and read the task back to confirm. Money is in cents unless a field says otherwise; dates are Los Angeles calendar dates.'

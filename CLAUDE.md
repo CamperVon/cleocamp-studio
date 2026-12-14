@@ -268,7 +268,11 @@ data. That must not happen again.
   its migration, and `scripts/gen-dictionary.ts` re-run after any schema
   change. Leather and fabric needs are Mouse's job, from what Lorena reports
   and what Mouse learns; agents read Mouse's figures and never calculate
-  them. Guide for any client: `AGENT_ACCESS.md`.
+  them. Guide for any client: `AGENT_ACCESS.md`. Conversations with Mouse
+  are read through `lib/core/chats.ts` on the `chats` scope, switchable per
+  client on the Connector page (Brandon, 14 Dec 2026); a sender is named only
+  from `ChatMessage.personId`, written by code from the sender's own sign-in,
+  never guessed from the words, and every chat read is logged with its query.
 - **Agents write through operations and gates, never around them**
   (Brandon, 13 Dec 2026). `POST /api/v1/writes` and MCP `make_change` take an
   operation from `OPERATIONS` in `lib/core/write.ts`, most of which run

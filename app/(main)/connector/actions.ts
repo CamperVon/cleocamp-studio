@@ -3,6 +3,7 @@ import { revalidatePath } from 'next/cache'
 import { db } from '@/lib/db'
 import { revokeClient } from '@/lib/mcp/oauth'
 import { newKey } from '@/lib/core/auth'
+import { SCOPES } from '@/lib/core/entities'
 import { currentPersonId } from '@/lib/session'
 
 /** Disconnect: every token the app holds stops working at once. Claude has to be connected again to read anything. */
@@ -43,5 +44,23 @@ export async function setClientActive(formData: FormData) {
   const id = String(formData.get('clientId') ?? '')
   const on = formData.get('on') === '1'
   if (id) await db.apiClient.updateMany({ where: { id }, data: { active: on } })
+  revalidatePath('/connector')
+}
+
+/**
+ * Switch one thing a client may read on or off (14 Dec 2026: chat history has
+ * to be revocable on its own). Its keys keep working for everything else.
+ * Needs a personal sign-in, like issuing a key; the change log records who.
+ */
+export async function setClientScope(formData: FormData) {
+  const id = String(formData.get('clientId') ?? '')
+  const scope = String(formData.get('scope') ?? '')
+  const on = formData.get('on') === '1'
+  if (!(await currentPersonId())) return
+  if (!id || !(SCOPES as readonly string[]).includes(scope)) return
+  const client = await db.apiClient.findUnique({ where: { id }, select: { scopes: true } })
+  if (!client) return
+  const scopes = on ? [...new Set([...client.scopes, scope])] : client.scopes.filter((s) => s !== scope)
+  await db.apiClient.update({ where: { id }, data: { scopes } })
   revalidatePath('/connector')
 }

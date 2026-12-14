@@ -49,9 +49,9 @@ export async function overLimit(db: Db, clientId: string, perMinute: number, now
   return n >= perMinute
 }
 
-/** Log one call: what, when, how long, ok or not. Never the arguments or the answer. */
-export async function logCall(db: Db, c: { tool: string; ok: boolean; errorKind?: string | null; started: number; clientId: string; personId?: string | null; surface: 'mcp' | 'v1' }) {
+/** Log one call: what, when, how long, ok or not. Never the answer; arguments only as lib/core/chats.ts auditDetail gives them, for chat reads. */
+export async function logCall(db: Db, c: { tool: string; ok: boolean; errorKind?: string | null; started: number; clientId: string; personId?: string | null; surface: 'mcp' | 'v1'; detail?: unknown }) {
   await db.mcpCall.create({
-    data: { tool: c.tool, ok: c.ok, errorKind: c.errorKind ?? null, durationMs: Date.now() - c.started, clientId: c.clientId, personId: c.personId ?? null, surface: c.surface },
+    data: { tool: c.tool, ok: c.ok, errorKind: c.errorKind ?? null, durationMs: Date.now() - c.started, clientId: c.clientId, personId: c.personId ?? null, surface: c.surface, ...(c.detail ? { detail: c.detail as never } : {}) },
   }).catch((e) => console.error('[api] could not log the call', e))
 }

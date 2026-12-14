@@ -127,11 +127,15 @@ export async function POST(req: NextRequest) {
   // Studio Mouse to look at it rather than sending it an empty message.
   const instruction = message.trim() || "Here's a document — take a look."
 
+  // Who typed it, from their own sign-in (null for the shared password), so a
+  // later read of the history can name the sender without guessing.
+  const typedBy = await currentPersonId()
   await db.chatMessage.create({
     data: {
       threadId: thread.id,
       role: 'USER',
       content: instruction,
+      personId: typedBy,
       attachments: attachments.length
         ? {
             create: attachments.map((a) => ({

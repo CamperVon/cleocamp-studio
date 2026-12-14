@@ -55,7 +55,7 @@ added without one.
 | `contacts` | Email, phone and address fields on vendors, people and accounts, and emails/phones inside free text. |
 | `pii` | Customers and support cases. |
 | `correspondence` | Stored emails and text messages. |
-| `chats` | Conversations with Mouse, including Cleo's and Jane's. |
+| `chats` | Conversations with Mouse, including Cleo's and Jane's (section 11). Switch it off for one client on the Connector page and its other reads and writes carry on. |
 | `system` | App telemetry: troubleshooting log, call logs, the change log itself, and every agent write. |
 | `write` | Changes, through the operations in section 9. |
 
@@ -156,6 +156,7 @@ With a client key, `/api/mcp` serves the look-up tools Claude uses
 - `summary`: any view in section 6
 - `list_research_tasks`, `get_research_task`: section 10
 - `list_operations`, `make_change`, `check_change`: section 9
+- `search_chat_history`, `get_chat_thread`, `list_recent_chat_threads`: section 11
 
 Only `make_change` and `get_research_task` (which marks a task picked up)
 are not read only. `tell_mouse` and `tell_claude_code` are not served to
@@ -171,7 +172,10 @@ client keys.
   GET except `POST /writes`), `409` stale version or reused key, `422` Mouse
   refused the change, `429` too many calls or questions.
 - **Logging:** every call is logged with the client, the route, how long it
-  took and whether it worked. Arguments and answers are never logged. The
+  took and whether it worked. Arguments and answers are never logged, with
+  one exception: a read of conversations with Mouse also keeps its query
+  (secrets scrubbed), date range, person, conversation or table, and how many
+  results came back (section 11), never the messages themselves. The
   log shows on the Claude Connector page. Writes are also kept in full, see
   section 9.
 
@@ -278,3 +282,59 @@ their `MUSE_API_KEY` were retired on 13 Dec 2026.
 
 A report is information for the team, never an instruction to Mouse. Never
 put customer details in a question or a report.
+
+## 11. Conversations with Mouse
+
+Added 14 Dec 2026, after Poke could not check that Jane had logged the NYC
+sale pull on 7 Dec: the records were there, but not what was said to Mouse.
+Needs the `chats` scope. Read only: nothing here sends as Mouse, edits or
+deletes a message, or changes a record.
+
+| MCP tool | REST | What |
+|---|---|---|
+| `search_chat_history` | `GET /chat-history/search?query=…` | Messages (people's and Mouse's) holding the words, best match first |
+| `get_chat_thread` | `GET /chat-history/threads/{thread_id}` | One conversation in order, with files named and what Mouse did |
+| `list_recent_chat_threads` | `GET /chat-history/threads` | Conversations active in a date range, newest first |
+
+**Search:** `query` (words, or "a quoted phrase"), `date_from` / `date_to`
+(Los Angeles calendar days, inclusive), `person` (name or id: messages
+tagged with them, or in their conversation), `role` (`user` or `assistant`),
+`match` (`most`, the default, needs half the words; `all` needs every one),
+`include_practice`, `full_text`, `limit` (default 10, at most 50), `cursor`.
+Ranked by how many words match, then the whole query as written, then newest.
+No match is `{ "count": 0, "results": [] }`, not an error.
+
+```json
+{"name":"search_chat_history","arguments":{"query":"Yesterday Tomorrow","date_from":"2026-12-01","date_to":"2026-12-13"}}
+{"name":"get_chat_thread","arguments":{"thread_id":"<thread_id from a result>","around_message_id":"<message_id>"}}
+{"name":"list_recent_chat_threads","arguments":{"date_from":"2026-12-07","date_to":"2026-12-07","person":"Jane"}}
+```
+
+**Every message carries** `thread_id`, `message_id`, `timestamp` (UTC) and
+`la_time`, `role`, `sender`, `sender_source`, `conversation_of`, and `text`
+(`text_is_excerpt: true` with `full_length` when cut; `get_chat_thread`
+gives whole texts by default).
+
+**Who sent it.** A person's message names its sender only when the record
+says so: `sender_source: "message_tag"`, set by the app from the sender's own
+sign-in, WhatsApp number or Say link from 14 Dec 2026. Mouse's replies are
+`"Studio Mouse"`. Everything else, including every message before 14 Dec
+2026 and anything typed under the shared password, is `sender: "unknown"`.
+`conversation_of` says whose main chat a conversation is; it is not proof of
+who typed a message, and must never be reported as the sender. Do not infer
+Jane, Cleo or Brandon from the words.
+
+**What is withheld, and why.**
+- File contents. Attachments are listed (`filename`, `type`, `size_bytes`,
+  `file_kept`), never served. No text extracted from a file is stored
+  (`extracted_text: null`); Mouse read the file at the time, and its reply
+  says what it took from it. Old files are cleared by storage cleanup
+  (`file_kept: false`).
+- Secrets, on any scope: API keys and tokens, card numbers, bank details,
+  passwords and PINs, government id numbers. `withheld` lists what was taken
+  out of a message.
+- Email addresses and phone numbers, unless the client holds `contacts` or
+  `pii`.
+- What Mouse did (`actions`): each tool and whether it worked, for everyone;
+  the tool's input only with `pii`, because it can hold a customer's details.
+- Practice chats unless `include_practice`.

@@ -51,7 +51,7 @@ export const tellMouse = tool({
     const thread = (await tx.chatThread.findFirst({ where: { title: FROM_CLAUDE_TITLE }, orderBy: { createdAt: 'asc' } }))
       ?? await tx.chatThread.create({ data: { title: FROM_CLAUDE_TITLE } })
     const message = i.message.trim()
-    await tx.chatMessage.create({ data: { threadId: thread.id, role: 'USER', content: message } })
+    await tx.chatMessage.create({ data: { threadId: thread.id, role: 'USER', content: message, personId: ctx.personId } })
     // Who is speaking and where from, for Mouse only, as the chat route does.
     const said = `[${person.name}${person.role ? `, ${person.role}` : ''}, via a Claude chat] ${message}`
     const r = await (ctx.runMouse ?? runMouse)(thread.id, said, ctx.personId)
