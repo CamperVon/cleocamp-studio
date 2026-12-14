@@ -306,7 +306,9 @@ words match, then the whole query as written, then one result per
 conversation before any second one (each conversation's earliest best hit
 first, so the message that started a story leads), then newest. With
 `person`, that person's name is not searched as a word (`not_searched`).
-Narrow the dates to the day when you know it.
+Narrow the dates to the day when you know it. Each person's message in the results
+carries `mouse_reply`: Mouse's next reply in the same conversation (id,
+time, text or excerpt), so a question and its answer come back together.
 No match is `{ "count": 0, "results": [] }`, not an error.
 
 ```json

@@ -243,6 +243,17 @@ export async function searchChatHistory(tx: Tx, input: SearchInput, reader: Read
   const rows = await tx.$queryRawUnsafe<Array<Row & { hits: number; phrase: number; rk: bigint | number }>>(sql, ...params)
   const page = rows.slice(0, limit)
   const names = await namesFor(tx, page.flatMap((r) => [r.personId, r.threadPersonId]))
+  // What Mouse answered: the next reply in the same conversation after each person's message.
+  const users = page.filter((r) => r.role === 'USER')
+  const replies = users.length
+    ? await tx.$queryRawUnsafe<Array<{ forId: string; id: string; content: string; createdAt: Date }>>(`
+        SELECT DISTINCT ON (u."id") u."id" AS "forId", a."id", a."content", a."createdAt"
+        FROM "ChatMessage" u JOIN "ChatMessage" a ON a."threadId" = u."threadId" AND a."role" = 'ASSISTANT'
+          AND (a."createdAt" > u."createdAt" OR (a."createdAt" = u."createdAt" AND a."id" > u."id"))
+        WHERE u."id" = ANY($1::text[])
+        ORDER BY u."id", a."createdAt" ASC, a."id" ASC`, users.map((u) => u.id))
+    : []
+  const replyFor = new Map(replies.map((r) => [r.forId, r]))
   const more = rows.length > limit
   return {
     query: input.query,
@@ -252,14 +263,25 @@ export async function searchChatHistory(tx: Tx, input: SearchInput, reader: Read
     date_range: { from: input.date_from ?? null, to: input.date_to ?? null, time_zone: 'America/Los_Angeles' },
     person: person ? { id: person.id, name: person.name, matched_on: 'the message\'s sender tag, or the conversation\'s owner' } : null,
     count: page.length,
-    results: page.map((r) => ({
-      ...messageOut(r, names, reader, words, !!input.full_text),
-      matched_words: words.filter((w) => r.content.toLowerCase().includes(w)),
-    })),
+    results: page.map((r) => {
+      const rep = replyFor.get(r.id)
+      const clean = rep ? cleanText(rep.content, reader) : null
+      return {
+        ...messageOut(r, names, reader, words, !!input.full_text),
+        matched_words: words.filter((w) => r.content.toLowerCase().includes(w)),
+        ...(rep && clean ? {
+          mouse_reply: {
+            message_id: rep.id, timestamp: rep.createdAt.toISOString(), la_time: laTime(rep.createdAt),
+            ...excerpt(clean.text, [], !!input.full_text, 400),
+            ...(clean.withheld.length ? { withheld: clean.withheld } : {}),
+          },
+        } : {}),
+      }
+    }),
     has_more: more,
     next_cursor: more ? encodeCursor('search', key, offset + limit) : null,
     ...(page.length ? {} : { note: 'No message matched. Try fewer or different words, match "most", or a wider date range.' }),
-    how_to_read: 'Each result is one message. get_chat_thread with its thread_id and around_message_id shows the messages around it, and what Mouse did (its tool calls).',
+    how_to_read: 'Each result is one message; a person\'s message carries mouse_reply, Mouse\'s next reply in that conversation. get_chat_thread with its thread_id and around_message_id shows the messages around it, and what Mouse did (its tool calls).',
   }
 }
 

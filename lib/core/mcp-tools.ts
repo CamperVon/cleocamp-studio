@@ -220,7 +220,7 @@ export const searchChatHistoryTool = tool({
     'match first: more of the words, then the whole query as written, then one result per conversation before seconds, then newest. ' +
     '"quoted phrases" count as one word. match "most" (default) needs both words of a two-word query and at least half of a longer one; ' +
     '"all" needs every one. Narrow to the day when you know it. Dates are Los Angeles calendar days, inclusive. person filters to messages tagged ' +
-    'with that person or in their conversation (their name is then not searched as a word). Practice chats are left out unless include_practice. No match is an empty list, not an error. ' +
+    'with that person or in their conversation (their name is then not searched as a word). A person\'s message comes with mouse_reply, Mouse\'s next reply in that conversation. Practice chats are left out unless include_practice. No match is an empty list, not an error. ' +
     PROVENANCE + ' Read-only. Example: {"query":"Yesterday Tomorrow","date_from":"2026-12-01","date_to":"2026-12-13"}.',
   input: {
     query: z.string().min(1).max(300).describe('Words to find, e.g. "Yesterday Tomorrow pull list"'),

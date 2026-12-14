@@ -119,6 +119,7 @@ test('"Yesterday Tomorrow", 1 to 13 Dec: the 7 Dec pull list and Mouse\'s reply,
   assert.match(list.text, /\[removed: password\]/)
   assert.doesNotMatch(list.text, /hunter22x/)
   assert.deepEqual(list.withheld, ['password'])
+  assert.equal(list.mouse_reply.message_id, 'm4') // the answer comes with the question
   const reply = body.results.find((r: { message_id: string }) => r.message_id === 'm4')
   assert.equal(reply.sender, 'Studio Mouse')
   assert.match(reply.text, /out of stock here and in Shopify/)
