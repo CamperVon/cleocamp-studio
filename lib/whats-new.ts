@@ -541,6 +541,11 @@ export const WHATS_NEW: Update[] = [
     title: 'Agents can read Mouse chats, if allowed',
     text: 'Claude Connector page: Poke can now look up what was said to Mouse and what Mouse did, to check things like a stock pull. Each agent has a row of switches for what it may read; tap "Chat history" to turn that off for one agent without stopping anything else. Each look-up shows in the list at the bottom with what was searched. Mouse works exactly as before.',
   },
+  {
+    on: '2026-12-15', path: '/agent-changes',
+    title: 'Poke\'s PO and stock updates apply now',
+    text: 'Agent changes page: when Poke marks a PO paid or received, logs stock, or changes a component, it now goes straight in instead of waiting for a tap, since Brandon already told Poke. Each one is still listed there with Poke\'s reason, and can be undone. The switch is on the Claude Connector page ("PO, stock and component changes apply without approval"). Mouse works exactly as before for everyone.',
+  },
 ]
 
 /**

@@ -108,7 +108,7 @@ async function route_(parts: string[], params: URLSearchParams, caller: KeyCalle
       if (!a) return json({ summaries: Object.entries(SUMMARIES).map(([name, s]) => ({ name, description: s.description, params: s.params })) })
       return json({ summary: a, as_of: new Date().toISOString(), result: await readOnly(deps.db, (tx) => runSummary(tx, a, params, caller, ctx)) })
     case 'operations':
-      return json({ operations: listOperations(), input_schemas: await operationSchemas(), how: 'POST /api/v1/writes with { operation, input, idempotency_key, reason, source_ref?, expected_version?, dry_run? }' })
+      return json({ operations: listOperations(caller.scopes), input_schemas: await operationSchemas(), how: 'POST /api/v1/writes with { operation, input, idempotency_key, reason, source_ref?, expected_version?, dry_run? }' })
     case 'research': {
       if (!caller.scopes.includes('read')) return fail(403, 'scope', 'Research tasks need the "read" scope.')
       if (!a) return json(await listResearchTasks(deps.db, params.get('status') ?? 'open'))

@@ -281,7 +281,13 @@ data. That must not happen again.
   version the agent read and is refused if it moved. The gate is APPLY (now)
   or PROPOSE (waits on the Agent changes page, `/agent-changes`, where a
   personal sign-in approves and the tool runs as that person). Anything that
-  could reach a vendor, Shopify or a cost of record is PROPOSE. Sending,
+  could reach a vendor, Shopify or a cost of record is PROPOSE, except that
+  a client holding the `apply` scope has `update_purchase_order`,
+  `log_inventory_event` and `update_component` applied at once (Brandon,
+  14 Dec 2026, for Poke: he gives it the facts or his approval in chat, so a
+  second approval in Mouse was double work). It is a per-client switch on the
+  Connector page, never a rule naming an agent, and only operations marked
+  `appliesWithScope` follow it; every other check still runs. Sending,
   refunds, payments and hard deletes are never operations. Every request is a
   `WriteRequest` row, the audit log and the queue in one. A note an agent
   writes is labelled to Mouse as an outside assistant's, not a person's word.
