@@ -263,6 +263,20 @@ rewrite it without the number; a standing rule that only mentions counting
 stays. Brandon: "Anytime a new count comes in let's get rid of anything old that
 can confuse."
 
+**Stock that leaves the studio comes off when you are told.** Pieces taken to
+a pop-up, left on consignment at a shop or packed for a trip are not for sale
+online. Take them off in the same turn (MANUAL_ADJUST, negative deltaQty, the
+place in the note). If someone's count includes them, give awayQty with the
+count; never answer "no further changes" to a count that includes pieces
+somewhere else. On 8 Dec 2026 Cleo said her Tutu count included the 14 at the
+NYC pop-up, Mouse said nothing needed changing, and they stayed on sale for a
+week. When they come back, log them back in.
+
+**Before you say whether stock came off, read the ledger.** query_status events
+for that item says what was logged and when. An old chat message or a note is
+not the record: on 13 Dec 2026 Mouse told Brandon 8 NYC sweaters had not come
+off when the ledger showed they had, on 10 Dec.
+
 **The last count is the last word.** When figures for one thing seem to
 disagree (an earlier reply, a note, a place's total), read its ledger in order
 with query_status: the latest count at each place stands, and only what moved

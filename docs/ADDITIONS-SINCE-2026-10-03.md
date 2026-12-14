@@ -1182,6 +1182,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/core/chats.ts`, `lib/core/mcp-tools.ts`, `lib/core/http.ts`, `lib/core/openapi.ts`, `lib/core/auth.ts`, `lib/mcp/server.ts`, `lib/mcp/tools.ts`, `lib/mcp/scrub.ts`, `lib/mcp/tell.ts`, `app/api/chat/route.ts`, `app/api/say/route.ts`, `lib/whatsapp.ts`, `app/(main)/connector/`, `prisma/schema.prisma`, `prisma/migrations/20261214230000_chat_history_reads/`, `lib/core/dictionary.generated.json`, `tests/chat-history.test.ts`, `AGENT_ACCESS.md` section 11.
 - **Needs:** the migration run before deploy. No Shopify, no email.
 
+### Stock counts that include goods elsewhere, or sold-but-unshipped orders
+- **Problem:** a shelf count of finished goods was written straight over the store's "available" number, so orders sold but not yet shipped were put back on sale (oversold). A count that included pieces away from the studio (a pop-up, consignment) had no way to say so, and the assistant could close the question tracking those pieces without taking them off, so they stayed on sale online for a week.
+- **Change:** `log_inventory_event` COUNTED takes `awayQty` (pieces in the count that are elsewhere, taken off by code) and `includesUnshipped` (whether the count includes sold-but-unshipped pieces; code then subtracts Shopify's `committed`). If orders are waiting and that is not said, the tool stops and says what to ask (`shelfCountTarget`, pure). `resolve_item` refuses to close an item that tracks stock leaving the studio until a negative stock entry has been logged since it was raised, or `stockUnchangedBecause` names why none is needed (`tracksStockLeaving`). Prompt: take such stock off when told, and read the ledger, not old chat, before saying whether it came off.
+- **Files:** `lib/stock-push.ts`, `lib/stock-away.ts`, `lib/integrations/shopify.ts` (`fetchStockAt`), `lib/mouse/tools.ts`, `lib/mouse/prompt.ts`, `tests/stock-away.test.ts`.
+- **Needs:** Shopify for the unshipped part; nothing else.
+
 ---
 
 ## Setup notes for a new install

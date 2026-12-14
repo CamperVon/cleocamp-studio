@@ -405,6 +405,18 @@ export async function fetchAvailableAt(inventoryItemId: string, locationId: stri
   return d.inventoryItem?.inventoryLevel?.quantities.find((q) => q.name === 'available')?.quantity ?? null
 }
 
+/** Available and committed (sold, not yet shipped) at one location, or null if not stocked there. */
+export async function fetchStockAt(inventoryItemId: string, locationId: string): Promise<{ available: number; committed: number } | null> {
+  const d = await shopifyGraphQL<{ inventoryItem: { inventoryLevel: { quantities: { name: string; quantity: number }[] } | null } | null }>(
+    `query($item: ID!, $loc: ID!) { inventoryItem(id: $item) { inventoryLevel(locationId: $loc) { quantities(names: ["available", "committed"]) { name quantity } } } }`,
+    { item: inventoryItemId, loc: locationId },
+  )
+  const q = d.inventoryItem?.inventoryLevel?.quantities
+  const available = q?.find((x) => x.name === 'available')?.quantity
+  if (available === undefined) return null
+  return { available, committed: q?.find((x) => x.name === 'committed')?.quantity ?? 0 }
+}
+
 export async function adjustInventory(args: {
   inventoryItemId: string
   locationId: string
