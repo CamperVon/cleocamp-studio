@@ -290,7 +290,9 @@ test('the scrubber removes cards, bank details, keys, emails and phones', () => 
 
 test('the call log holds no arguments or answers', async () => {
   const cols = Object.keys(await db.mcpCall.findFirstOrThrow())
-  assert.deepEqual(cols.sort(), ['clientId', 'createdAt', 'durationMs', 'errorKind', 'id', 'ok', 'personId', 'surface', 'tool'])
+  // detail is filled only for reads of conversations with Mouse (tests/chat-history.test.ts); none here.
+  assert.deepEqual(cols.sort(), ['clientId', 'createdAt', 'detail', 'durationMs', 'errorKind', 'id', 'ok', 'personId', 'surface', 'tool'])
+  assert.equal((await db.mcpCall.findMany()).filter((r) => r.detail !== null).length, 0)
 })
 
 // ---- OAuth: registration, consent, tokens, and the endpoint's door ----

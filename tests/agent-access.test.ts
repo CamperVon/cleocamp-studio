@@ -303,7 +303,9 @@ test('every summary is in the OpenAPI document, and the document needs no key', 
 
 test('every API call is logged as the client, with no arguments or answers', async () => {
   const row = await db.mcpCall.findFirstOrThrow({ where: { clientId: 'poke', surface: 'v1' } })
-  assert.deepEqual(Object.keys(row).sort(), ['clientId', 'createdAt', 'durationMs', 'errorKind', 'id', 'ok', 'personId', 'surface', 'tool'])
+  // detail is filled only for reads of conversations with Mouse (tests/chat-history.test.ts).
+  assert.deepEqual(Object.keys(row).sort(), ['clientId', 'createdAt', 'detail', 'durationMs', 'errorKind', 'id', 'ok', 'personId', 'surface', 'tool'])
+  assert.equal(row.detail, null)
 })
 
 // ── the same reads over MCP ──

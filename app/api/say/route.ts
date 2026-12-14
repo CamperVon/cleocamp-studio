@@ -74,7 +74,7 @@ export async function POST(req: NextRequest) {
   // the fact, not in a column nothing reads back.
   const instruction = `[${person.name}, dictated from their phone] ${text}`
 
-  await db.chatMessage.create({ data: { threadId, role: 'USER', content: instruction } })
+  await db.chatMessage.create({ data: { threadId, role: 'USER', content: instruction, personId: person.id } })
 
   const r = await chatTurn(threadId, instruction, undefined, 'say')
 

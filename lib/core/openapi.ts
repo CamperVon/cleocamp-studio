@@ -34,6 +34,27 @@ export function openApiSpec(origin: string) {
     security: [{ bearer: [] }],
     paths: {
       '/': { get: { summary: 'Who you are, your scopes, and links', responses: { 200: { description: 'Index' }, ...errors } } },
+      '/chat-history/search': {
+        get: {
+          summary: 'Search conversations with Mouse (needs the chats scope). Best match first; each result has thread_id, message_id, timestamp, role, sender ("unknown" when the message was not tagged) and the text or a marked excerpt.',
+          parameters: [
+            q('query', 'Words to find; "quoted phrases" count as one.'), q('date_from', 'First Los Angeles day, YYYY-MM-DD.'), q('date_to', 'Last Los Angeles day, inclusive.'),
+            q('person', 'A person\'s name or id.'), q('role', 'user or assistant.'), q('match', 'most (default, half the words) or all.'),
+            q('include_practice', 'true to include practice chats.'), q('full_text', 'true for whole texts.'), q('limit', '1–50, default 10.', { type: 'integer' }), q('cursor', 'next_cursor from the same search.'),
+          ],
+          responses: { 200: { description: 'Matches' }, ...errors },
+        },
+      },
+      '/chat-history/threads': {
+        get: { summary: 'Conversations with messages in a date range, most recent first (chats scope)', parameters: [q('date_from', 'YYYY-MM-DD'), q('date_to', 'YYYY-MM-DD'), q('person', 'Name or id'), q('include_practice', 'true/false'), q('limit', '1–50', { type: 'integer' }), q('cursor', 'next_cursor')], responses: { 200: { description: 'Conversations' }, ...errors } },
+      },
+      '/chat-history/threads/{thread_id}': {
+        get: {
+          summary: 'One conversation in order, with attachments named (never served) and what Mouse did on each reply (chats scope)',
+          parameters: [{ name: 'thread_id', in: 'path', required: true, schema: { type: 'string' } }, q('around_message_id', 'Start just before this message.'), q('limit', '1–100, default 20', { type: 'integer' }), q('cursor', 'next_cursor'), q('full_text', 'false for excerpts')],
+          responses: { 200: { description: 'Messages' }, ...errors },
+        },
+      },
       '/schema': { get: { summary: 'Data dictionary: every table you can read, its fields, types, relations and descriptions', responses: { 200: { description: 'Dictionary' }, ...errors } } },
       '/entities': { get: { summary: 'The tables you can read', responses: { 200: { description: 'Tables' }, ...errors } } },
       '/entities/{entity}': {

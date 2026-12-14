@@ -86,7 +86,7 @@ export async function answerWhatsApp(m: { fromNumber: string; text: string; medi
     orderBy: { createdAt: 'desc' }, select: { threadId: true },
   })
   const threadId = last?.threadId ?? (await db.chatThread.create({ data: { personId: person.id } })).id
-  await db.chatMessage.create({ data: { threadId, role: 'USER', content: m.text } })
+  await db.chatMessage.create({ data: { threadId, role: 'USER', content: m.text, personId: person.id } })
   const { asPerson } = await import('@/lib/mouse/actor')
   const { chatTurn } = await import('@/lib/mouse/agent')
   const authored = `[${person.name}${person.role ? `, ${person.role}` : ''}] (Sent by WhatsApp; your reply goes back by WhatsApp, so keep it short.) ${m.text}`

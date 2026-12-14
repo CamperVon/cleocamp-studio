@@ -5,6 +5,8 @@ import { runSummary, SUMMARIES, type SummaryContext } from '@/lib/core/summaries
 import type { LiveStock } from '@/lib/mcp/live-stock'
 import { getResearchTask, listResearchTasks, ResearchError, researchFile } from '@/lib/core/research'
 import { getWrite, listOperations, operationSchemas, performWrite, WriteError, type ToolRunner } from '@/lib/core/write'
+import { auditDetail, getChatThread, listRecentChatThreads, searchChatHistory } from '@/lib/core/chats'
+import { findModel, ruleFor } from '@/lib/core/entities'
 
 /**
  * /api/v1: the REST surface over lib/core (13 Dec 2026). GET reads; the one
@@ -42,8 +44,9 @@ export async function handleV1(req: Request, deps: V1Deps): Promise<Response> {
   const ctx: SummaryContext = { liveStock: deps.liveStock, today: deps.today }
   let ok = false
   let errorKind: string | null = null
+  const audit: { detail?: unknown } = {}
   try {
-    const res = isWrite ? await write_(req, caller, deps) : await route_(parts, url.searchParams, caller, deps, ctx, url.origin)
+    const res = isWrite ? await write_(req, caller, deps) : await route_(parts, url.searchParams, caller, deps, ctx, url.origin, audit)
     ok = res.status < 400
     if (!ok) errorKind = String(res.status)
     return res
@@ -54,7 +57,7 @@ export async function handleV1(req: Request, deps: V1Deps): Promise<Response> {
     console.error('[v1] failed', e)
     return fail(500, 'internal', 'Studio Mouse could not answer that just now. Try again.')
   } finally {
-    await logCall(deps.db, { tool, ok, errorKind, started, clientId: caller.clientId, surface: 'v1' })
+    await logCall(deps.db, { tool, ok, errorKind, started, clientId: caller.clientId, surface: 'v1', detail: audit.detail })
   }
 }
 
@@ -66,15 +69,24 @@ async function write_(req: Request, caller: KeyCaller, deps: V1Deps): Promise<Re
   return json(r.body, r.status)
 }
 
-async function route_(parts: string[], params: URLSearchParams, caller: KeyCaller, deps: V1Deps, ctx: SummaryContext, origin: string): Promise<Response> {
+const num = (v: string | null) => (v == null || v === '' ? undefined : Number(v))
+const flag = (v: string | null) => v === 'true' || v === '1'
+const opt = (v: string | null) => (v == null || v === '' ? undefined : v)
+
+async function route_(parts: string[], params: URLSearchParams, caller: KeyCaller, deps: V1Deps, ctx: SummaryContext, origin: string, audit: { detail?: unknown }): Promise<Response> {
   const [head, a, b] = parts
+  // A generic read of a conversation table is logged like the chat-history routes.
+  if ((head === 'entities' || head === 'export') && a) {
+    const m = findModel(a)
+    if (m && ruleFor(m.name).scope === 'chats') audit.detail = auditDetail(`v1:${head}`, { entity: m.name, query: [params.get('q'), b].filter(Boolean).join(' ') || undefined }, null)
+  }
   switch (head ?? 'index') {
     case 'index':
       return json({
         name: 'Studio Mouse API', version: 1, client: caller.clientId, scopes: caller.scopes,
         links: {
           openapi: `${origin}/api/v1/openapi.json`, schema: `${origin}/api/v1/schema`, entities: `${origin}/api/v1/entities/{entity}`,
-          export: `${origin}/api/v1/export/{entity}`, changes: `${origin}/api/v1/changes?after=0`, summaries: `${origin}/api/v1/summaries`, operations: `${origin}/api/v1/operations`, research: `${origin}/api/v1/research?status=open`, writes: `POST ${origin}/api/v1/writes`,
+          export: `${origin}/api/v1/export/{entity}`, changes: `${origin}/api/v1/changes?after=0`, summaries: `${origin}/api/v1/summaries`, operations: `${origin}/api/v1/operations`, research: `${origin}/api/v1/research?status=open`, chat_history: `${origin}/api/v1/chat-history/search?query=…`, writes: `POST ${origin}/api/v1/writes`,
         },
       })
     case 'schema':
@@ -106,6 +118,33 @@ async function route_(parts: string[], params: URLSearchParams, caller: KeyCalle
       return new Response(new Uint8Array(Buffer.from(f.data, 'base64')), {
         headers: { 'content-type': f.mediaType, 'content-disposition': `inline; filename="${f.filename.replace(/[^\w.\- ]/g, '_')}"`, 'cache-control': 'private, no-store' },
       })
+    }
+    case 'chat-history': {
+      // Conversations with Mouse (lib/core/chats.ts), "chats" scope, read only.
+      if (a === 'search') {
+        const input = {
+          query: params.get('query') ?? params.get('q') ?? '', date_from: opt(params.get('date_from')), date_to: opt(params.get('date_to')),
+          person: opt(params.get('person')), role: opt(params.get('role')) as 'user' | 'assistant' | undefined,
+          match: opt(params.get('match')) as 'all' | 'most' | undefined, include_practice: flag(params.get('include_practice')),
+          full_text: flag(params.get('full_text')), limit: num(params.get('limit')), cursor: opt(params.get('cursor')),
+        }
+        const r = await readOnly(deps.db, (tx) => searchChatHistory(tx, input, caller))
+        audit.detail = auditDetail('v1:chat-history/search', input, r.count)
+        return json(r)
+      }
+      if (a === 'threads' && b) {
+        const input = { thread_id: b, around_message_id: opt(params.get('around_message_id')), limit: num(params.get('limit')), cursor: opt(params.get('cursor')), full_text: params.get('full_text') === 'false' ? false : true }
+        const r = await readOnly(deps.db, (tx) => getChatThread(tx, input, caller))
+        audit.detail = auditDetail('v1:chat-history/threads/{id}', input, r.messages.length)
+        return json(r)
+      }
+      if (a === 'threads') {
+        const input = { date_from: opt(params.get('date_from')), date_to: opt(params.get('date_to')), person: opt(params.get('person')), include_practice: flag(params.get('include_practice')), limit: num(params.get('limit')), cursor: opt(params.get('cursor')) }
+        const r = await readOnly(deps.db, (tx) => listRecentChatThreads(tx, input, caller))
+        audit.detail = auditDetail('v1:chat-history/threads', input, r.count)
+        return json(r)
+      }
+      return fail(404, 'not_found', 'GET /api/v1/chat-history/search?query=…, /api/v1/chat-history/threads, or /api/v1/chat-history/threads/{thread_id}.')
     }
     case 'writes':
       if (!a) return fail(400, 'bad_request', 'GET /api/v1/writes/{write_id} reads one of your writes back.')

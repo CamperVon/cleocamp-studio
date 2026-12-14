@@ -536,6 +536,11 @@ export const WHATS_NEW: Update[] = [
     title: 'Agent changes page',
     text: 'Agent changes (in the More menu): outside assistants like Poke can now record purchases, notes and to-dos, and post research reports to the Muse page. Anything that touches a PO, stock or a component\'s cost waits there for your tap to approve or reject, and anything they did can be undone there.',
   },
+  {
+    on: '2026-12-15', path: '/connector',
+    title: 'Agents can read Mouse chats, if allowed',
+    text: 'Claude Connector page: Poke can now look up what was said to Mouse and what Mouse did, to check things like a stock pull. Each agent has a row of switches for what it may read; tap "Chat history" to turn that off for one agent without stopping anything else. Each look-up shows in the list at the bottom with what was searched. Mouse works exactly as before.',
+  },
 ]
 
 /**
