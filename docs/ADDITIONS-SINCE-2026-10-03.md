@@ -1182,6 +1182,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/core/chats.ts`, `lib/core/mcp-tools.ts`, `lib/core/http.ts`, `lib/core/openapi.ts`, `lib/core/auth.ts`, `lib/mcp/server.ts`, `lib/mcp/tools.ts`, `lib/mcp/scrub.ts`, `lib/mcp/tell.ts`, `app/api/chat/route.ts`, `app/api/say/route.ts`, `lib/whatsapp.ts`, `app/(main)/connector/`, `prisma/schema.prisma`, `prisma/migrations/20261214230000_chat_history_reads/`, `lib/core/dictionary.generated.json`, `tests/chat-history.test.ts`, `AGENT_ACCESS.md` section 11.
 - **Needs:** the migration run before deploy. No Shopify, no email.
 
+### A per-client `apply` scope lets a trusted agent's stock, PO and component writes skip the approval queue
+- **Problem:** an outside agent that had already been given a fact or an approval by the owner in chat still had to wait for a second approval on the Agent changes page for PO updates, stock movements and component changes. Approving the same thing twice was double work, and proposals sat stuck.
+- **Change:** a new `apply` scope. A client holding `write` and `apply` has the PROPOSE operations marked `appliesWithScope` (`update_purchase_order`, `log_inventory_event`, `update_component`) applied at once; any other PROPOSE operation is unaffected. Every other control stays: scoped revocable key, idempotency key, reason, `expected_version` (a stale one is refused before anything is stored), the assistant's own tool with its refusals (duplicate-receipt and more-than-the-PO-owes guards), Shopify write-through for finished goods, per-place stock for components at a vendor, the `WriteRequest` audit row and undo. `list_operations` and `GET /api/v1/operations` show each gate as it is for the caller; `check_change` and `GET /api/v1/writes/{id}` now return the audit details (client, reason, source_ref, input, version read). The scope is a toggle on the connector page.
+- **Files:** `lib/core/write.ts`, `lib/core/entities.ts`, `lib/core/mcp-tools.ts`, `lib/core/http.ts`, `app/(main)/connector/page.tsx`, `app/(main)/agent-changes/page.tsx`, `prisma/migrations/20261215000000_apply_scope/` (grants it to one client; no schema change), `tests/agent-writes.test.ts`, `AGENT_ACCESS.md`.
+- **Needs:** Shopify only through the stock operation's existing write-through. No email.
+
 ---
 
 ## Setup notes for a new install

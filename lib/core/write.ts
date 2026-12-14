@@ -23,6 +23,11 @@ import type { Db } from '@/lib/core/read'
  * The GATE decides what happens next. APPLY runs it now. PROPOSE stores it
  * for Brandon, Cleo or Jane to approve on the Agent changes page, where
  * approving re-checks the version and runs the same tool as the approver.
+ * A client whose key holds the `apply` scope has the PROPOSE operations
+ * marked `appliesWithScope` run at once instead (Brandon, 14 Dec 2026: Poke
+ * gets the facts or his approval in chat first, so approving again in Mouse
+ * was double work). That is a per-client permission switched on the Connector
+ * page, never a rule for one named agent; every other check still holds.
  * Anything that sends (email, invoices, support replies), refunds or deletes
  * is not an operation at all.
  *
@@ -62,6 +67,8 @@ type Target = { entity: string; id: string; version: number; current: unknown }
 type Op = {
   summary: string
   gate: Gate
+  /** A PROPOSE operation that runs at once for a client holding the `apply` scope. */
+  appliesWithScope?: true
   /** The Mouse tool this runs. */
   tool?: string
   /** Or its own code, for records Mouse has no tool for. */
@@ -308,16 +315,16 @@ export const OPERATIONS: Record<string, Op> = {
     }),
   },
   update_purchase_order: {
-    summary: 'Change a purchase order: dates, status, terms, notes (Mouse\'s update_purchase_order). Always waits for a person, because the notes and terms print on what the vendor receives. Needs expected_version.',
-    gate: 'PROPOSE', tool: 'update_purchase_order',
+    summary: 'Change a purchase order: dates, status, deposit paid, received, terms, notes (Mouse\'s update_purchase_order). Waits for a person unless the key holds the apply scope, because the notes and terms print on what the vendor receives. Needs expected_version.',
+    gate: 'PROPOSE', appliesWithScope: true, tool: 'update_purchase_order',
     target: async (db, i) => {
       const r = await db.purchaseOrder.findUnique({ where: { poNumber: String(i.poNumber ?? '').replace(/^PO\s*/i, '') }, select: { id: true, version: true, poNumber: true, status: true, orderedAt: true, expectedAt: true, receivedAt: true, notes: true } })
       return r && { entity: 'PurchaseOrder', id: r.id, version: r.version, current: r }
     },
   },
   log_inventory_event: {
-    summary: 'Record a stock movement: received, used, counted, shipped (Mouse\'s log_inventory_event). Always waits for a person; finished goods change Shopify.',
-    gate: 'PROPOSE', tool: 'log_inventory_event',
+    summary: 'Record a stock movement: received, used, counted, shipped (Mouse\'s log_inventory_event). Waits for a person unless the key holds the apply scope. Finished goods change Shopify; a component at a vendor (atVendorId) changes that vendor\'s stock. Mouse\'s duplicate checks apply.',
+    gate: 'PROPOSE', appliesWithScope: true, tool: 'log_inventory_event',
     undo: async (_db, r, _at, personId, run) => {
       const eventId = (r as { eventId?: unknown } | null)?.eventId
       if (typeof eventId !== 'string') return 'Nothing to undo: no stock event was written.'
@@ -326,8 +333,8 @@ export const OPERATIONS: Record<string, Op> = {
     },
   },
   update_component: {
-    summary: 'Change a component: price, lead time, vendor, names (Mouse\'s update_component). Always waits for a person, since a cost of record feeds every margin. Needs expected_version.',
-    gate: 'PROPOSE', tool: 'update_component',
+    summary: 'Change a component: price, lead time, vendor, names (Mouse\'s update_component). Waits for a person unless the key holds the apply scope, since a cost of record feeds every margin. Needs expected_version.',
+    gate: 'PROPOSE', appliesWithScope: true, tool: 'update_component',
     target: async (db, i) => {
       const r = await db.component.findUnique({ where: { id: String(i.id ?? '') }, select: { id: true, version: true, name: true, unitCostCents: true, leadTimeDays: true, vendorId: true } })
       return r && { entity: 'Component', id: r.id, version: r.version, current: r }
@@ -377,8 +384,18 @@ export type WriteDeps = { db: Db; runTool?: ToolRunner }
 const json = (v: unknown) => JSON.parse(JSON.stringify(v ?? null, (_k, x) => (typeof x === 'bigint' ? x.toString() : x)))
 const hashOf = (op: string, input: unknown) => createHash('sha256').update(JSON.stringify([op, input])).digest('hex')
 
-export function listOperations() {
-  return Object.entries(OPERATIONS).map(([name, o]) => ({ name, summary: o.summary, gate: o.gate, needs_expected_version: !!o.target, mouse_tool: o.tool ?? null, undoable: !!o.undo }))
+/** What happens to this operation for a client with these scopes. */
+export function gateFor(op: Pick<Op, 'gate' | 'appliesWithScope'>, scopes: readonly string[]): Gate {
+  return op.gate === 'PROPOSE' && op.appliesWithScope && scopes.includes('write') && scopes.includes('apply') ? 'APPLY' : op.gate
+}
+
+/** The operations, with the gate each has for the caller when its scopes are given. */
+export function listOperations(scopes?: readonly string[]) {
+  return Object.entries(OPERATIONS).map(([name, o]) => ({
+    name, summary: o.summary, gate: scopes ? gateFor(o, scopes) : o.gate,
+    ...(o.appliesWithScope ? { applies_now_with_scope: 'apply' } : {}),
+    needs_expected_version: !!o.target, mouse_tool: o.tool ?? null, undoable: !!o.undo,
+  }))
 }
 
 /** The JSON schema of each operation's input, for the OpenAPI document and MCP. */
@@ -418,6 +435,7 @@ export async function performWrite(deps: WriteDeps, w: Writer, body: WriteBody):
   const input = await validate(name, op, raw)
   const hash = hashOf(name, input)
   const dryRun = body.dry_run === true
+  const gate = gateFor(op, w.scopes)
 
   if (!dryRun) {
     const seen = await deps.db.writeRequest.findUnique({ where: { clientId_idempotencyKey: { clientId: w.clientId, idempotencyKey: key } } })
@@ -441,26 +459,26 @@ export async function performWrite(deps: WriteDeps, w: Writer, body: WriteBody):
     return {
       status: 200,
       body: {
-        dry_run: true, operation: name, would: op.gate === 'APPLY' ? 'apply now' : 'wait for a person to approve on the Agent changes page',
-        gate: op.gate, input: json(op.stored ? op.stored(input) : input), record: target ? { entity: target.entity, id: target.id, version: target.version, current: json(target.current) } : null,
+        dry_run: true, operation: name, would: gate === 'APPLY' ? 'apply now' : 'wait for a person to approve on the Agent changes page',
+        gate, input: json(op.stored ? op.stored(input) : input), record: target ? { entity: target.entity, id: target.id, version: target.version, current: json(target.current) } : null,
         note: op.tool ? `Runs Mouse's ${op.tool} tool, with every check it makes. Some of those (duplicates, what a PO still owes) only run for real, so a dry run that passes can still be refused.` : undefined,
       },
     }
   }
 
   const base = {
-    clientId: w.clientId, idempotencyKey: key, requestHash: hash, operation: name, input: json(op.stored ? op.stored(input) : input), reason, sourceRef, gate: op.gate,
+    clientId: w.clientId, idempotencyKey: key, requestHash: hash, operation: name, input: json(op.stored ? op.stored(input) : input), reason, sourceRef, gate,
     recordEntity: target?.entity ?? null, recordId: target?.id ?? null, recordVersion: target?.version ?? null,
   }
   let row
   try {
-    row = await deps.db.writeRequest.create({ data: { ...base, status: op.gate === 'APPLY' ? 'FAILED' : 'PROPOSED' } })
+    row = await deps.db.writeRequest.create({ data: { ...base, status: gate === 'APPLY' ? 'FAILED' : 'PROPOSED' } })
   } catch (e) {
     // Two requests with one key at once: the other one won.
     if ((e as { code?: string }).code === 'P2002') throw new WriteError(409, 'idempotency_conflict', 'That idempotency_key is being used by another request right now.')
     throw e
   }
-  if (op.gate === 'PROPOSE') return { status: 202, body: answer(row) }
+  if (gate === 'PROPOSE') return { status: 202, body: answer(row) }
 
   const done = await execute(deps.db, op, name, input, null, run)
   const saved = await deps.db.writeRequest.update({ where: { id: row.id }, data: { status: done.ok ? 'APPLIED' : 'FAILED', result: json(done.result), ...made(op, done.ok, done.result) } })
@@ -486,15 +504,23 @@ async function execute(db: Db, op: Op, name: string, input: Record<string, unkno
   return { ok: true, result }
 }
 
-type Row = { id: string; operation: string; status: string; gate: string; result: unknown; recordEntity: string | null; recordId: string | null; createdAt: Date; decidedAt?: Date | null }
+type Row = {
+  id: string; operation: string; status: string; gate: string; result: unknown; recordEntity: string | null; recordId: string | null; createdAt: Date; decidedAt?: Date | null
+  clientId?: string; reason?: string; sourceRef?: string | null; recordVersion?: number | null; input?: unknown; decisionNote?: string | null; undoneAt?: Date | null
+}
 
 function answer(r: Row): Record<string, unknown> {
   const msg: Record<string, string> = {
-    APPLIED: 'Done.', PROPOSED: 'Waiting for Brandon, Cleo or Jane to approve it on the Agent changes page. Poll GET /api/v1/writes/{id}.',
+    APPLIED: 'Done. A person can still undo it on the Agent changes page where the operation allows.', PROPOSED: 'Waiting for Brandon, Cleo or Jane to approve it on the Agent changes page. Poll GET /api/v1/writes/{id}.',
     FAILED: 'Not done: Mouse refused it. The result says why.', REJECTED: 'A person rejected it.', STALE: 'Not applied: the record changed before it was approved.',
     UNDONE: 'It was applied, then undone by a person.',
   }
-  return { write_id: r.id, operation: r.operation, status: r.status, gate: r.gate, message: msg[r.status] ?? r.status, result: r.result ?? null, record: r.recordId ? { entity: r.recordEntity, id: r.recordId } : null, created_at: r.createdAt, decided_at: r.decidedAt ?? null }
+  return {
+    write_id: r.id, operation: r.operation, status: r.status, gate: r.gate, message: msg[r.status] ?? r.status, result: r.result ?? null,
+    record: r.recordId ? { entity: r.recordEntity, id: r.recordId, version_read: r.recordVersion ?? null } : null, created_at: r.createdAt, decided_at: r.decidedAt ?? null,
+    // The audit row as the team sees it on the Agent changes page.
+    audit: { client: r.clientId ?? null, reason: r.reason ?? null, source_ref: r.sourceRef ?? null, input: r.input ?? null, decision_note: r.decisionNote ?? null, undone_at: r.undoneAt ?? null },
+  }
 }
 
 /** A client reading back one of its own writes. */

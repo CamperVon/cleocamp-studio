@@ -51,8 +51,11 @@ before(async () => {
   await db.component.create({ data: { id: 'c_silver', name: 'Silver Cleo leather', category: 'MATERIAL', vendorId: 'v_lor', unitOfMeasure: 'skins', unitCostCents: 4200 } })
   await db.person.create({ data: { id: 'p_cleo', name: 'Cleo' } })
   await db.apiClient.create({ data: { id: 'reader', name: 'Reader only', scopes: ['read'] } })
+  // A client that may write but not apply: its PO, stock and component changes wait.
+  await db.apiClient.create({ data: { id: 'gated', name: 'Writer without apply', scopes: ['read', 'write'] } })
   keys.poke = await issue('poke')
   keys.reader = await issue('reader')
+  keys.gated = await issue('gated')
 })
 
 after(async () => {
@@ -149,23 +152,23 @@ test('a proposal waits for a person, runs as them when approved, and goes stale 
   const c = await db.component.findUniqueOrThrow({ where: { id: 'c_silver' } })
   calls.length = 0
   answer = () => ({ updated: true })
-  const r = await post({ operation: 'update_component', input: { id: 'c_silver', unitCostCents: 3900 }, idempotency_key: k(), reason: 'Lorena quoted $39 a skin', expected_version: c.version })
+  const r = await post({ operation: 'update_component', input: { id: 'c_silver', unitCostCents: 3900 }, idempotency_key: k(), reason: 'Lorena quoted $39 a skin', expected_version: c.version }, keys.gated)
   assert.equal(r.status, 202, JSON.stringify(r.json))
   assert.equal(r.json.status, 'PROPOSED')
   assert.equal(calls.length, 0, 'nothing ran yet')
   const done = await write.approveWrite({ db, runTool: fakeRun }, r.json.write_id, 'p_cleo', 'yes, she told me too')
   assert.equal(done.status, 'APPLIED')
   assert.deepEqual(calls.map((x) => [x.tool, x.personId]), [['update_component', 'p_cleo']])
-  const back = await (await v1(`/writes/${r.json.write_id}`)).json()
+  const back = await (await v1(`/writes/${r.json.write_id}`, { key: keys.gated })).json()
   assert.equal(back.status, 'APPLIED')
 
   const c2 = await db.component.findUniqueOrThrow({ where: { id: 'c_silver' } })
-  const p = await post({ operation: 'update_component', input: { id: 'c_silver', leadTimeDays: 21 }, idempotency_key: k(), reason: 'lead time', expected_version: c2.version })
+  const p = await post({ operation: 'update_component', input: { id: 'c_silver', leadTimeDays: 21 }, idempotency_key: k(), reason: 'lead time', expected_version: c2.version }, keys.gated)
   await db.component.update({ where: { id: 'c_silver' }, data: { leadTimeDays: 14 } })
   const stale = await write.approveWrite({ db, runTool: fakeRun }, p.json.write_id, 'p_cleo')
   assert.equal(stale.status, 'STALE')
   assert.equal(calls.length, 1, 'a stale proposal never runs')
-  const q = await post({ operation: 'update_component', input: { id: 'c_silver', leadTimeDays: 30 }, idempotency_key: k(), reason: 'x', expected_version: (await db.component.findUniqueOrThrow({ where: { id: 'c_silver' } })).version })
+  const q = await post({ operation: 'update_component', input: { id: 'c_silver', leadTimeDays: 30 }, idempotency_key: k(), reason: 'x', expected_version: (await db.component.findUniqueOrThrow({ where: { id: 'c_silver' } })).version }, keys.gated)
   await write.rejectWrite(db, q.json.write_id, 'p_cleo', 'no')
   assert.equal((await db.writeRequest.findUniqueOrThrow({ where: { id: q.json.write_id } })).status, 'REJECTED')
   await assert.rejects(write.approveWrite({ db, runTool: fakeRun }, q.json.write_id, 'p_cleo'), (e) => e instanceof write.WriteError && e.code === 'not_pending')
@@ -276,4 +279,136 @@ test('MCP: Poke finds open research with list_research_tasks and writes with mak
   const stale = await callTool('make_change', { operation: 'post_research_report', input: { task_id: t.id, summary: 'x', report: 'y' }, idempotency_key: k(), reason: 'again', expected_version: got.version })
   assert.equal(stale.isError, true)
   assert.match(stale.text, /stale/)
+})
+
+// ── the apply scope (14 Dec 2026): Poke's PO, stock and component changes apply now ──
+// These run Mouse's REAL tools, so every check Mouse makes is the one exercised.
+
+const callReal = async (name: string, args: unknown) => {
+  const r = await (await mcp.handleMcp(rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }), { db, origin: ORIGIN })).json()
+  return { isError: !!r.result?.isError, text: r.result?.content?.[0]?.text as string }
+}
+
+/** A stand-in Shopify: answers the token, the live count and the adjust, and records every adjust. */
+function fakeShopify(start: number) {
+  const adjusts: Array<{ delta: number; changeFromQuantity: number; idempotencyKey: string }> = []
+  let available = start
+  const real = globalThis.fetch
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const u = String(url)
+    if (u.endsWith('/admin/oauth/access_token')) return new Response(JSON.stringify({ access_token: 'shpat_test', expires_in: 86399 }))
+    const body = JSON.parse(String(init?.body ?? '{}'))
+    if (/inventoryAdjustQuantities/.test(body.query)) {
+      const c = body.variables.input.changes[0]
+      adjusts.push({ delta: c.delta, changeFromQuantity: c.changeFromQuantity, idempotencyKey: body.variables.idempotencyKey })
+      available += c.delta
+      return new Response(JSON.stringify({ data: { inventoryAdjustQuantities: { userErrors: [] } } }))
+    }
+    if (/inventoryLevel/.test(body.query)) return new Response(JSON.stringify({ data: { inventoryItem: { inventoryLevel: { quantities: [{ name: 'available', quantity: available }] } } } }))
+    throw new Error(`unexpected Shopify call: ${body.query?.slice(0, 60)}`)
+  }) as typeof fetch
+  return { adjusts, now: () => available, restore: () => { globalThis.fetch = real } }
+}
+
+test('the apply scope: Poke holds it from the migration, list_operations shows the three as apply-now, and a client without it still proposes', async () => {
+  assert.ok((await db.apiClient.findUniqueOrThrow({ where: { id: 'poke' } })).scopes.includes('apply'), 'the migration grants it to Poke')
+  const list = JSON.parse((await callReal('list_operations', {})).text)
+  const gates = Object.fromEntries(list.operations.map((o: { name: string; gate: string }) => [o.name, o.gate]))
+  for (const op of ['update_purchase_order', 'log_inventory_event', 'update_component']) assert.equal(gates[op], 'APPLY', `${op} applies now for Poke`)
+  const gatedList = await (await v1('/operations', { key: keys.gated })).json()
+  assert.equal(gatedList.operations.find((o: { name: string }) => o.name === 'update_purchase_order').gate, 'PROPOSE', 'without the scope it still waits')
+  assert.equal(write.gateFor({ gate: 'PROPOSE' }, ['write', 'apply']), 'PROPOSE', 'an operation not marked for it never applies on the scope')
+  assert.equal(write.gateFor({ gate: 'PROPOSE', appliesWithScope: true }, ['apply']), 'PROPOSE', 'apply without write is nothing')
+})
+
+test('update_purchase_order from Poke returns APPLIED and changes the PO', async () => {
+  const po = await db.purchaseOrder.create({ data: { poNumber: '9425', vendorId: 'v_lor', status: 'SENT' } })
+  const r = await callReal('make_change', { operation: 'update_purchase_order', input: { poNumber: '9425', depositPaidAt: '2026-12-12' }, idempotency_key: k(), reason: 'Brandon: 50% deposit paid to Lorena', expected_version: po.version })
+  assert.equal(r.isError, false, r.text)
+  const w = JSON.parse(r.text)
+  assert.equal(w.status, 'APPLIED')
+  assert.equal(w.gate, 'APPLY')
+  const after = await db.purchaseOrder.findUniqueOrThrow({ where: { id: po.id } })
+  assert.equal(after.depositPaidAt?.toISOString().slice(0, 10), '2026-12-12')
+  assert.equal(await db.writeRequest.count({ where: { status: 'PROPOSED', clientId: 'poke' } }), 0, 'nothing waits under Agent changes')
+
+  // check_change reads back the applied result with its audit details.
+  const checked = JSON.parse((await callReal('check_change', { write_id: w.write_id })).text)
+  assert.equal(checked.status, 'APPLIED')
+  assert.equal(checked.record.entity, 'PurchaseOrder')
+  assert.equal(checked.record.version_read, po.version)
+  assert.equal(checked.audit.client, 'poke')
+  assert.equal(checked.audit.reason, 'Brandon: 50% deposit paid to Lorena')
+  assert.deepEqual(checked.audit.input, { poNumber: '9425', depositPaidAt: '2026-12-12' })
+})
+
+test('a stale expected_version is refused with nothing written, not even an audit row', async () => {
+  const po = await db.purchaseOrder.create({ data: { poNumber: '9426', vendorId: 'v_lor', status: 'SENT' } })
+  await db.purchaseOrder.update({ where: { id: po.id }, data: { paymentTerms: 'Net 30' } })
+  const before = await db.writeRequest.count()
+  const r = await post({ operation: 'update_purchase_order', input: { poNumber: '9426', status: 'RECEIVED', receivedAt: '2026-12-14' }, idempotency_key: k(), reason: 'arrived', expected_version: po.version }, undefined, true)
+  assert.equal(r.status, 409)
+  assert.equal(r.json.error.code, 'stale')
+  assert.equal(await db.writeRequest.count(), before)
+  const now = await db.purchaseOrder.findUniqueOrThrow({ where: { id: po.id } })
+  assert.equal(now.status, 'SENT')
+  assert.equal(now.receivedAt, null)
+})
+
+test('update_component from Poke returns APPLIED and changes the cost', async () => {
+  const c = await db.component.findUniqueOrThrow({ where: { id: 'c_silver' } })
+  const r = await post({ operation: 'update_component', input: { id: 'c_silver', unitCostCents: 4100 }, idempotency_key: k(), reason: 'Lorena quoted $41 a skin', expected_version: c.version }, undefined, true)
+  assert.equal(r.status, 200, JSON.stringify(r.json))
+  assert.equal(r.json.status, 'APPLIED')
+  assert.equal((await db.component.findUniqueOrThrow({ where: { id: 'c_silver' } })).unitCostCents, 4100)
+})
+
+test('log_inventory_event for a component at a vendor updates that vendor\'s stock, once per key, and Mouse\'s duplicate guard still holds', async () => {
+  const prev = process.env.INVENTORY_WRITES
+  process.env.INVENTORY_WRITES = 'on'
+  after(() => { if (prev === undefined) delete process.env.INVENTORY_WRITES; else process.env.INVENTORY_WRITES = prev })
+  await db.vendor.create({ data: { id: 'v_empire', name: 'Empire', role: 'MANUFACTURER' } })
+  await db.component.create({ data: { id: 'c_jersey', name: 'Black jersey', category: 'MATERIAL', vendorId: 'v_lor', unitOfMeasure: 'yards' } })
+  const body = { operation: 'log_inventory_event', input: { componentId: 'c_jersey', atVendorId: 'v_empire', type: 'RECEIVED', deltaQty: 120, note: 'RichLine fabric delivered to Empire' }, idempotency_key: k(), reason: 'Brandon: the fabric landed at Empire' }
+  const r = await post(body, undefined, true)
+  assert.equal(r.status, 200, JSON.stringify(r.json))
+  assert.equal(r.json.status, 'APPLIED')
+  const at = await db.componentLocationStock.findFirstOrThrow({ where: { componentId: 'c_jersey', atVendorId: 'v_empire' } })
+  assert.equal(Number(at.qty), 120)
+  assert.equal(Number((await db.component.findUniqueOrThrow({ where: { id: 'c_jersey' } })).onHandQty), 120)
+
+  const again = await post(body, undefined, true)
+  assert.equal(again.json.replayed, true)
+  assert.equal(await db.inventoryEvent.count({ where: { componentId: 'c_jersey' } }), 1, 'the same key never applies twice')
+
+  const twice = await post({ ...body, idempotency_key: k() }, undefined, true)
+  assert.equal(twice.status, 422, 'a new key for the same receipt meets Mouse\'s duplicate check')
+  assert.match(twice.json.result.error, /already logged/)
+  assert.equal(await db.inventoryEvent.count({ where: { componentId: 'c_jersey' } }), 1)
+})
+
+test('log_inventory_event for a finished good moves Mouse\'s count and Shopify\'s together', async () => {
+  const prev = process.env.INVENTORY_WRITES
+  Object.assign(process.env, { INVENTORY_WRITES: 'on', SHOPIFY_STORE_DOMAIN: 'test-shop.myshopify.com', SHOPIFY_CLIENT_ID: 'id', SHOPIFY_CLIENT_SECRET: 'secret' })
+  const shop = fakeShopify(5)
+  try {
+    if (!(await db.location.findFirst({ where: { isDefault: true } }))) await db.location.create({ data: { name: 'Studio', isDefault: true, shopifyLocationId: 'gid://shopify/Location/1' } })
+    else await db.location.updateMany({ where: { isDefault: true }, data: { shopifyLocationId: 'gid://shopify/Location/1' } })
+    const p = await db.product.create({ data: { name: 'Cleo Tee' } })
+    const v = await db.productVariant.create({ data: { productId: p.id, size: 'M', onHandQty: '5', shopifyInventoryItemId: 'gid://shopify/InventoryItem/77' } })
+    await db.inventoryEvent.create({ data: { productVariantId: v.id, type: 'COUNTED', deltaQty: '5', countedQty: '5' } })
+    const body = { operation: 'log_inventory_event', input: { productVariantId: v.id, type: 'RECEIVED', deltaQty: 12, note: 'back from the sewer' }, idempotency_key: k(), reason: 'Brandon: 12 Medium tees came in' }
+    const r = await post(body, undefined, true)
+    assert.equal(r.status, 200, JSON.stringify(r.json))
+    assert.equal(r.json.status, 'APPLIED')
+    assert.equal(Number((await db.productVariant.findUniqueOrThrow({ where: { id: v.id } })).onHandQty), 17, 'Mouse\'s count')
+    assert.deepEqual(shop.adjusts.map((a) => [a.delta, a.changeFromQuantity]), [[12, 5]], 'Shopify got the same change')
+    assert.equal(shop.now(), 17)
+    const again = await post(body, undefined, true)
+    assert.equal(again.json.replayed, true)
+    assert.equal(shop.adjusts.length, 1, 'a repeated key never reaches Shopify twice')
+  } finally {
+    shop.restore()
+    if (prev === undefined) delete process.env.INVENTORY_WRITES; else process.env.INVENTORY_WRITES = prev
+  }
 })

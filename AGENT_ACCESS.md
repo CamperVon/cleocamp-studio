@@ -218,7 +218,16 @@ waits for Brandon, Cleo or Jane to approve it on the **Agent changes** page
 in between makes it `STALE`, never applied) and runs Mouse's tool as the
 person who tapped. Read a write back with `GET /api/v1/writes/{write_id}` or
 `check_change`. Statuses: `APPLIED`, `PROPOSED`, `REJECTED`, `STALE`,
-`FAILED` (Mouse refused; `result.error` says why), `UNDONE`.
+`FAILED` (Mouse refused; `result.error` says why), `UNDONE`. The read-back
+carries the audit row too (`audit`: client, reason, source_ref, input).
+
+**The `apply` scope** (14 Dec 2026). A client whose key holds `write` and
+`apply` has the three "waits" operations below applied at once instead, with
+every other check unchanged: idempotency key, reason, `expected_version`,
+Mouse's own tool and its refusals (duplicate receipts, more than a PO owes),
+the Shopify write-through, the audit row and undo. The Connector page switches
+it per client ("PO, stock and component changes apply without approval").
+Poke holds it. `list_operations` shows the gate as it is for the caller.
 
 | Operation | Gate | What it does |
 |---|---|---|
@@ -227,9 +236,9 @@ person who tapped. Read a write back with `GET /api/v1/writes/{write_id}` or
 | `update_todo`, `resolve_item` | applies | Change or close a to-do or question. Needs `expected_version`. |
 | `record_order` | applies | A purchase made for the business: merchant, order number, items, prices, shipping, tax, ship-to, carrier, tracking, delivery estimate. |
 | `update_order_record` | applies | Status, tracking, delivery on a recorded purchase. Needs `expected_version`. |
-| `update_purchase_order` | waits | Dates, status, terms, notes on a PO (the notes print on the vendor's copy). |
-| `log_inventory_event` | waits | A stock movement. Finished goods write through to Shopify. |
-| `update_component` | waits | Price, lead time, vendor or names of a component. |
+| `update_purchase_order` | waits (applies with `apply`) | Dates, status, terms, notes on a PO (the notes print on the vendor's copy). |
+| `log_inventory_event` | waits (applies with `apply`) | A stock movement. Finished goods write through to Shopify; a component with `atVendorId` changes that vendor's stock. Undoable (a correction event). |
+| `update_component` | waits (applies with `apply`) | Price, lead time, vendor or names of a component. |
 | `ask_research_question` | applies | Section 10. |
 | `post_research_report` | applies | Section 10. Needs `expected_version`. |
 

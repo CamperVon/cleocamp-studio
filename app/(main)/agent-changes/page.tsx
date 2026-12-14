@@ -39,7 +39,7 @@ export default async function AgentChangesPage() {
   const person = new Map(people.map((p) => [p.id, p.name]))
   const label = (op: string) => OP_LABEL[op] ?? op
   return (
-    <Page title="Agent changes" lede="What outside assistants changed in Studio Mouse, or are asking to. Anything that could reach a vendor, Shopify or a cost waits here for a tap.">
+    <Page title="Agent changes" lede="What outside assistants changed in Studio Mouse, or are asking to. Anything that could reach a vendor, Shopify or a cost waits here for a tap, unless that assistant is allowed to apply it (Claude Connector page).">
       <div className="space-y-4">
         <Card title={`Waiting for you (${waiting.length})`}>
           {waiting.length === 0 ? <Empty>Nothing waiting.</Empty> : (
