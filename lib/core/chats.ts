@@ -190,19 +190,30 @@ export type SearchInput = {
 }
 
 /**
- * Messages whose text holds the query's words, best match first (more of the
- * words, then the whole query as written, then newest). match "most" (the
- * default) wants at least half the words; "all" wants every one.
+ * Messages whose text holds the query's words, best match first: more of the
+ * words, then the whole query as written, then spread across conversations
+ * (each conversation's best and earliest hit before any conversation's
+ * second, so one busy chat cannot fill the page and the message that started
+ * a story comes before the follow-ups), then newest. match "most" (the
+ * default) wants every word of a one- or two-word query and at least half of
+ * a longer one; "all" wants every one. Tested on the real 3,500 messages
+ * (14 Dec 2026): without the spread, Jane's 7 Dec pull list sat on page 3.
  */
 export async function searchChatHistory(tx: Tx, input: SearchInput, reader: Reader) {
   needsChats(reader)
-  const words = terms(input.query ?? '')
-  if (!words.length) throw new ReadError(400, 'bad_query', 'Give at least one word of two or more letters to search for.')
+  const asked = terms(input.query ?? '')
+  if (!asked.length) throw new ReadError(400, 'bad_query', 'Give at least one word of two or more letters to search for.')
   const limit = clampLimit(input.limit)
   const range = dateRange(input.date_from, input.date_to)
   const person = input.person ? await resolvePerson(tx, input.person) : null
+  // With a person filter, their own name is the filter, not a word to find:
+  // Mouse opens many replies with "Jane," and those would crowd out the answer.
+  const nameParts = new Set((person?.name ?? '').toLowerCase().split(/\s+/).filter(Boolean))
+  const kept = asked.filter((w) => !nameParts.has(w))
+  const words = kept.length ? kept : asked
   const match = input.match ?? 'most'
-  const need = match === 'all' ? words.length : Math.max(1, Math.ceil(words.length / 2))
+  // "most": every word of a one- or two-word query, at least half of a longer one.
+  const need = match === 'all' || words.length <= 2 ? words.length : Math.ceil(words.length / 2)
   const key = JSON.stringify([words, input.date_from, input.date_to, person?.id, input.role, match, !!input.include_practice])
   const offset = decodeCursor('search', key, input.cursor)
 
@@ -218,22 +229,25 @@ export async function searchChatHistory(tx: Tx, input: SearchInput, reader: Read
   if (!input.include_practice) where.push(`(t."title" IS NULL OR t."title" <> ${p(PRACTICE_TITLE)})`)
   const sql = `
     SELECT * FROM (
+    SELECT s0.*, ROW_NUMBER() OVER (PARTITION BY s0."threadId" ORDER BY s0."hits" DESC, s0."phrase" DESC, s0."createdAt" ASC, s0."id" ASC) AS "rk" FROM (
       SELECT m."id", m."threadId", m."role"::text AS "role", m."content", m."createdAt", m."personId",
              t."title" AS "threadTitle", t."personId" AS "threadPersonId",
              (${score}) AS "hits", ${whole} AS "phrase"
       FROM "ChatMessage" m JOIN "ChatThread" t ON t."id" = m."threadId"
       ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
-    ) s
-    WHERE s."hits" >= ${p(need)}
-    ORDER BY s."hits" DESC, s."phrase" DESC, s."createdAt" DESC, s."id" DESC
+    ) s0
+    WHERE s0."hits" >= ${p(need)}
+    ) s1
+    ORDER BY s1."hits" DESC, s1."phrase" DESC, s1."rk" ASC, s1."createdAt" DESC, s1."id" DESC
     LIMIT ${p(limit + 1)} OFFSET ${p(offset)}`
-  const rows = await tx.$queryRawUnsafe<Array<Row & { hits: number; phrase: number }>>(sql, ...params)
+  const rows = await tx.$queryRawUnsafe<Array<Row & { hits: number; phrase: number; rk: bigint | number }>>(sql, ...params)
   const page = rows.slice(0, limit)
   const names = await namesFor(tx, page.flatMap((r) => [r.personId, r.threadPersonId]))
   const more = rows.length > limit
   return {
     query: input.query,
     words,
+    ...(words.length < asked.length ? { not_searched: asked.filter((w) => !words.includes(w)), why_not_searched: 'the person filter already covers their name' } : {}),
     match,
     date_range: { from: input.date_from ?? null, to: input.date_to ?? null, time_zone: 'America/Los_Angeles' },
     person: person ? { id: person.id, name: person.name, matched_on: 'the message\'s sender tag, or the conversation\'s owner' } : null,
@@ -273,7 +287,7 @@ export type ThreadInput = { thread_id: string; around_message_id?: string; limit
 
 /**
  * A conversation's messages in the order they were sent, a page at a time.
- * around_message_id centres the first page on that message (half the page before it).
+ * around_message_id starts the first page a few messages before that one (a third of the page, at most 5), so what followed fits.
  */
 export async function getChatThread(tx: Tx, input: ThreadInput, reader: Reader) {
   needsChats(reader)
@@ -287,7 +301,8 @@ export async function getChatThread(tx: Tx, input: ThreadInput, reader: Reader) 
     const hit = await tx.chatMessage.findFirst({ where: { id: input.around_message_id, threadId: thread.id }, select: { createdAt: true, id: true } })
     if (!hit) throw new ReadError(404, 'not_found', `Message "${input.around_message_id}" is not in this conversation.`)
     const before = await tx.chatMessage.count({ where: { threadId: thread.id, OR: [{ createdAt: { lt: hit.createdAt } }, { createdAt: hit.createdAt, id: { lt: hit.id } }] } })
-    offset = Math.max(0, before - Math.floor(limit / 2))
+    // A few messages of lead-in, the rest after: what came of it matters more.
+    offset = Math.max(0, before - Math.min(5, Math.floor(limit / 3)))
   }
   const msgs = await tx.chatMessage.findMany({
     where: { threadId: thread.id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], skip: offset, take: limit,

@@ -301,7 +301,12 @@ deletes a message, or changes a record.
 tagged with them, or in their conversation), `role` (`user` or `assistant`),
 `match` (`most`, the default, needs half the words; `all` needs every one),
 `include_practice`, `full_text`, `limit` (default 10, at most 50), `cursor`.
-Ranked by how many words match, then the whole query as written, then newest.
+`match: "most"` needs both words of a two-word query. Ranked by how many
+words match, then the whole query as written, then one result per
+conversation before any second one (each conversation's earliest best hit
+first, so the message that started a story leads), then newest. With
+`person`, that person's name is not searched as a word (`not_searched`).
+Narrow the dates to the day when you know it.
 No match is `{ "count": 0, "results": [] }`, not an error.
 
 ```json
