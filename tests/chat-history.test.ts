@@ -119,6 +119,7 @@ test('"Yesterday Tomorrow", 1 to 13 Dec: the 7 Dec pull list and Mouse\'s reply,
   assert.match(list.text, /\[removed: password\]/)
   assert.doesNotMatch(list.text, /hunter22x/)
   assert.deepEqual(list.withheld, ['password'])
+  assert.equal(list.mouse_reply.message_id, 'm4') // the answer comes with the question
   const reply = body.results.find((r: { message_id: string }) => r.message_id === 'm4')
   assert.equal(reply.sender, 'Studio Mouse')
   assert.match(reply.text, /out of stock here and in Shopify/)
@@ -141,7 +142,7 @@ test('no match is an empty list, not an error', async () => {
 })
 
 test('get_chat_thread: the messages around the hit, in order, with times, the file named not served, and what Mouse did', async () => {
-  const { body } = await call('get_chat_thread', { thread_id: 't_dec7', around_message_id: 'm3', limit: 4 })
+  const { body } = await call('get_chat_thread', { thread_id: 't_dec7', around_message_id: 'm3', limit: 6 })
   assert.deepEqual(body.messages.map((m: { message_id: string }) => m.message_id), ['m1', 'm2', 'm3', 'm4'])
   const times = body.messages.map((m: { timestamp: string }) => m.timestamp)
   assert.deepEqual([...times].sort(), times)
@@ -261,4 +262,28 @@ test('scrub: passwords, PINs and id numbers go; ordinary words stay', () => {
   assert.equal(scrubText('passport no. X1234567'), 'passport no. [removed: id number]')
   assert.equal(scrubText('PO 2403, 20 pcs, tracking 9400111899223'), 'PO 2403, 20 pcs, tracking 9400111899223')
   assert.deepEqual(terms('"Yesterday Tomorrow" pull, a list'), ['yesterday tomorrow', 'pull', 'list'])
+})
+
+test('ranking (from the real data, 14 Dec): one busy conversation cannot bury the story; two words need both; a person\'s name is the filter', async () => {
+  // A busy conversation on the 14th, all mentioning Yesterday Tomorrow, newer than Jane's list.
+  await db.chatThread.create({ data: { id: 't_busy', personId: 'p_cleo' } })
+  for (let i = 0; i < 6; i++) {
+    await db.chatMessage.create({ data: { id: `b${i}`, threadId: 't_busy', role: i % 2 ? 'ASSISTANT' : 'USER', content: `Yesterday Tomorrow invoice detail ${i}`, createdAt: at(`2026-12-14T1${i}:00:00Z`) } })
+  }
+  const { body } = await call('search_chat_history', { query: 'Yesterday Tomorrow', date_from: '2026-12-01', date_to: '2026-12-14', limit: 3 })
+  const page = body.results.map((r: { message_id: string }) => r.message_id)
+  assert.ok(page.includes('m3'), `Jane's list on page 1: ${page}`) // its conversation's first hit
+  assert.equal(new Set(body.results.map((r: { thread_id: string }) => r.thread_id)).size, 2)
+  // Two words: both needed.
+  assert.equal((await call('search_chat_history', { query: 'Yesterday banana' })).body.count, 0)
+  // Person filter: "Jane" is not searched as a word.
+  const byJane = await call('search_chat_history', { query: 'Jane pull', person: 'Jane' })
+  assert.deepEqual(byJane.body.words, ['pull'])
+  assert.deepEqual(byJane.body.not_searched, ['jane'])
+  assert.equal(byJane.body.results[0].message_id, 'm3')
+})
+
+test('around a message: a short lead-in, then what came of it', async () => {
+  const { body } = await call('get_chat_thread', { thread_id: 't_dec7', around_message_id: 'm3', limit: 3 })
+  assert.deepEqual(body.messages.map((m: { message_id: string }) => m.message_id), ['m2', 'm3', 'm4'])
 })
