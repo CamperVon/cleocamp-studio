@@ -1207,6 +1207,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/core/mouse-ops.ts`, `lib/core/write.ts`, `lib/core/lookups.ts`, `lib/core/documents.ts`, `lib/core/mcp-tools.ts`, `lib/core/http.ts`, `lib/core/openapi.ts`, `lib/core/entities.ts`, `lib/mcp/server.ts`, `lib/variant-photos.ts`, `lib/mouse/tools.ts` (`create_purchase_order`), `app/(main)/connector/page.tsx`, `prisma/migrations/20261215060000_send_scope/` (grants `send` to one client; no schema change), `scripts/capability-matrix.ts`, `tests/agent-ops.test.ts`, `AGENT_ACCESS.md`.
 - **Needs:** whatever each operation's tool already needs (Shopify, email). Nothing new.
 
+### An outside agent can record the approval in its reason, and withdraw its own proposals
+- **Problem:** an agent allowed to send still saw its approved emails held for a second approval when it recorded the person's yes in the reason instead of the separate approval field, and a proposal it made by mistake could only be cleared by a person.
+- **Change:** for an outward write applied at once, a reason naming exactly one active team member counts as their approval (the tool runs as them, the words are kept on the audit row); a reason naming nobody or two people is refused with nothing stored. New `withdraw_change` (MCP) and `POST /api/v1/writes/{id}/withdraw` let a client take back its own still-waiting proposal; it never runs and stays in the audit list as `WITHDRAWN`.
+- **Files:** `lib/core/write.ts`, `lib/core/mcp-tools.ts`, `lib/core/http.ts`, `lib/core/openapi.ts`, `app/(main)/agent-changes/page.tsx`, `tests/agent-ops.test.ts`, `AGENT_ACCESS.md`.
+- **Needs:** email only through the existing send tool. No Shopify.
+
 ---
 
 ## Setup notes for a new install

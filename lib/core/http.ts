@@ -4,7 +4,7 @@ import { changesSince, exportPage, getRecord, listRecords, readOnly, ReadError, 
 import { runSummary, SUMMARIES, type SummaryContext } from '@/lib/core/summaries'
 import type { LiveStock } from '@/lib/mcp/live-stock'
 import { getResearchTask, listResearchTasks, ResearchError, researchFile } from '@/lib/core/research'
-import { getWrite, listOperations, operationSchemas, performWrite, WriteError, type ToolRunner } from '@/lib/core/write'
+import { withdrawWrite, getWrite, listOperations, operationSchemas, performWrite, WriteError, type ToolRunner } from '@/lib/core/write'
 import { auditDetail, getChatThread, listRecentChatThreads, searchChatHistory } from '@/lib/core/chats'
 import { findModel, ruleFor } from '@/lib/core/entities'
 import { listLookups, runLookup } from '@/lib/core/lookups'
@@ -28,9 +28,10 @@ export async function handleV1(req: Request, deps: V1Deps): Promise<Response> {
   const url = new URL(req.url)
   const parts = url.pathname.replace(/^\/api\/v1\/?/, '').split('/').filter(Boolean).map(decodeURIComponent)
   const isWrite = parts[0] === 'writes' && parts.length === 1
+  const isWithdraw = parts[0] === 'writes' && parts.length === 3 && parts[2] === 'withdraw'
   const isLookup = parts[0] === 'lookups' && parts.length === 1
-  if (isWrite || isLookup ? req.method !== 'POST' : req.method !== 'GET') {
-    return fail(405, 'method_not_allowed', isWrite ? 'POST a write here.' : isLookup ? 'POST a look-up here: { lookup, input }.' : 'Only GET here. Every change goes through POST /api/v1/writes.', { allow: isWrite || isLookup ? 'POST' : 'GET' })
+  if (isWrite || isLookup || isWithdraw ? req.method !== 'POST' : req.method !== 'GET') {
+    return fail(405, 'method_not_allowed', isWrite ? 'POST a write here.' : isLookup ? 'POST a look-up here: { lookup, input }.' : isWithdraw ? 'POST { reason } here to withdraw a proposal.' : 'Only GET here. Every change goes through POST /api/v1/writes.', { allow: isWrite || isLookup || isWithdraw ? 'POST' : 'GET' })
   }
   if (parts[0] === 'openapi.json') return json(openApiSpec(url.origin))
 
@@ -50,7 +51,7 @@ export async function handleV1(req: Request, deps: V1Deps): Promise<Response> {
   let errorKind: string | null = null
   const audit: { detail?: unknown } = {}
   try {
-    const res = isWrite ? await write_(req, caller, deps) : isLookup ? await lookup_(req, caller, deps) : await route_(parts, url.searchParams, caller, deps, ctx, url.origin, audit)
+    const res = isWrite ? await write_(req, caller, deps) : isWithdraw ? await withdraw_(req, caller, deps, parts[1]) : isLookup ? await lookup_(req, caller, deps) : await route_(parts, url.searchParams, caller, deps, ctx, url.origin, audit)
     ok = res.status < 400
     if (!ok) errorKind = String(res.status)
     return res
@@ -63,6 +64,12 @@ export async function handleV1(req: Request, deps: V1Deps): Promise<Response> {
   } finally {
     await logCall(deps.db, { tool, ok, errorKind, started, clientId: caller.clientId, surface: 'v1', detail: audit.detail })
   }
+}
+
+async function withdraw_(req: Request, caller: KeyCaller, deps: V1Deps, id: string): Promise<Response> {
+  let body: { reason?: unknown }
+  try { body = await req.json() } catch { return fail(400, 'bad_json', 'Send a JSON body: { reason }.') }
+  return json(await withdrawWrite(deps.db, caller, id, body?.reason))
 }
 
 async function lookup_(req: Request, caller: KeyCaller, deps: V1Deps): Promise<Response> {
