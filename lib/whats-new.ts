@@ -565,6 +565,11 @@ export const WHATS_NEW: Update[] = [
     title: 'Poke sends emails you approved',
     text: 'When you approve an email\'s exact text to Poke and say send, it now goes out straight away through Mouse, as you, instead of waiting on the Agent changes page. Poke can also take back something it proposed by mistake; it shows there as "withdrawn by the assistant".',
   },
+  {
+    on: '2026-12-15', path: '/purchase-orders',
+    title: 'Vendor emails sign as Cleo Studio',
+    text: 'Purchase orders and every email Mouse sends outside the team now sign "— Cleo Studio", as Brandon asked. Emails to the three of you still sign "— Studio Mouse".',
+  },
 ]
 
 /**

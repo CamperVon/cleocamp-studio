@@ -3745,7 +3745,9 @@ export const TOOLS: Record<string, Tool> = {
       // received a message apparently written and phoned-for by Brandon that he
       // had never seen. Replies come to mouse@send.cleocamp.com, which Mouse
       // reads, so that is the address to give. No phone number: Cleo, 16 Sept.
-      const signature = `\n\n— Studio Mouse\nmouse@send.cleocamp.com`
+      // Signed as the studio since 14 Dec 2026 (Brandon): outside mail never signs as Mouse.
+      const { EXTERNAL_SIGN_OFF } = await import('@/lib/sign-off')
+      const signature = `\n\n${EXTERNAL_SIGN_OFF}\nmouse@send.cleocamp.com`
       // The covering note follows the document's language. One sentence per
       // language rather than a ladder of every combination, so a fourth
       // language is one line here and not a rewrite.
@@ -4510,7 +4512,7 @@ export const TOOLS: Record<string, Tool> = {
           cc: str('Extra people to copy, comma-separated, if someone in the chat asked for it. Brandon is added automatically regardless.'),
           subject: str('Subject line. When forwarding, leave out for "Fwd: <the original subject>".'),
           forward: str('The id of a received email to forward, exactly as query_status "email" listed it. Its text and all its attachments go with this message. Your body is the note above it.'),
-          body: str('The message. Plain text. Professional and straight — none of your studio voice goes outside. Sign off as "— Studio Mouse", never as Cleo Camp or as a person.'),
+          body: str('The message. Plain text. Professional and straight — none of your studio voice goes outside. Sign off as "— Cleo Studio" to anyone outside the team (vendors, stylists, stores, press: Brandon, 14 Dec 2026), and as "— Studio Mouse" only when every recipient is Brandon, Cleo or Jane. Never as a person.'),
           send_at: str('Only to send it LATER: the Los Angeles date and time it should go out, as YYYY-MM-DD HH:MM (24-hour), e.g. "2026-12-14 08:00". Leave out to send as soon as it is confirmed.'),
           attach: {
             type: 'array' as const,
