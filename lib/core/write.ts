@@ -43,7 +43,7 @@ import { isOutward, MOUSE_EXPOSURE } from '@/lib/core/mouse-ops'
  */
 
 export type Gate = 'APPLY' | 'PROPOSE'
-export type Status = 'APPLIED' | 'PROPOSED' | 'REJECTED' | 'STALE' | 'FAILED' | 'UNDONE'
+export type Status = 'APPLIED' | 'PROPOSED' | 'REJECTED' | 'STALE' | 'FAILED' | 'UNDONE' | 'WITHDRAWN'
 
 export class WriteError extends Error {
   constructor(public status: 400 | 403 | 404 | 409 | 422 | 429, public code: string, message: string, public detail?: unknown) { super(message) }
@@ -523,6 +523,25 @@ export async function checkApproval(db: Db, raw: unknown): Promise<Approval | nu
   return { personId: people[0].id, by: people[0].name, words: a.words.trim().slice(0, 2000), at: typeof a.at === 'string' ? a.at.slice(0, 40) : null }
 }
 
+/**
+ * An approval recorded in the reason instead of the approval field (Brandon,
+ * 15 Dec 2026: "confirmed:true plus a reason recording Brandon's approval
+ * means apply now"). It counts only when the reason names exactly one team
+ * member on file as a whole word, so "Brandon approved the exact text and
+ * said Send" runs as Brandon; a reason naming nobody, or two people, does not.
+ */
+export async function approvalFromReason(db: Db, reason: string): Promise<Approval | null> {
+  const people = await db.person.findMany({ where: { active: true, external: false }, select: { id: true, name: true } })
+  const words = (s: string) => s.toLowerCase().split(/[^a-z0-9']+/).filter(Boolean)
+  const said = new Set(words(reason))
+  const firstNames = new Map<string, Array<{ id: string; name: string }>>()
+  for (const p of people) { const f = words(p.name)[0]; if (f) firstNames.set(f, [...(firstNames.get(f) ?? []), p]) }
+  const named = [...firstNames].filter(([f]) => said.has(f))
+  if (named.length !== 1 || named[0][1].length !== 1) return null
+  const p = named[0][1][0]
+  return { personId: p.id, by: p.name, words: reason.slice(0, 2000), at: null }
+}
+
 /** The operations, with the gate each has for the caller when its scopes are given. */
 export function listOperations(scopes?: readonly string[]) {
   return Object.entries(OPERATIONS).map(([name, o]) => ({
@@ -579,11 +598,12 @@ export async function performWrite(deps: WriteDeps, w: Writer, body: WriteBody):
   const input = await validate(name, op, raw)
   const hash = hashOf(name, input)
   const dryRun = body.dry_run === true
-  const approval = await checkApproval(deps.db, body.approval)
+  let approval = await checkApproval(deps.db, body.approval)
   const gate = gateFor(op, w.scopes, input)
   const outward = !!op.outward?.(input)
+  if (outward && gate === 'APPLY' && !approval) approval = await approvalFromReason(deps.db, reason)
   if (outward && gate === 'APPLY' && !approval) {
-    throw new WriteError(400, 'approval_required', `${name} with this input reaches outside the app or cannot be undone. Send approval: { by, words } with who on the team said to and their exact words, or leave it to wait for a person on the Agent changes page.`)
+    throw new WriteError(400, 'approval_required', `${name} with this input reaches outside the app or cannot be undone. Say who on the team approved it: approval: { by, words } with their exact words, or a reason that names them ("Brandon approved this exact text and said Send"). Nothing was stored.`)
   }
 
   if (!dryRun) {
@@ -672,7 +692,7 @@ function answer(r: Row): Record<string, unknown> {
   const msg: Record<string, string> = {
     APPLIED: 'Done. A person can still undo it on the Agent changes page where the operation allows.', PROPOSED: 'Waiting for Brandon, Cleo or Jane to approve it on the Agent changes page. Poll GET /api/v1/writes/{id}.',
     FAILED: 'Not done: Mouse refused it. The result says why.', REJECTED: 'A person rejected it.', STALE: 'Not applied: the record changed before it was approved.',
-    UNDONE: 'It was applied, then undone by a person.',
+    UNDONE: 'It was applied, then undone by a person.', WITHDRAWN: 'You withdrew it before anyone decided; nothing ran.',
   }
   return {
     write_id: r.id, operation: r.operation, status: r.status, gate: r.gate, message: msg[r.status] ?? r.status, result: r.result ?? null,
@@ -710,6 +730,23 @@ export async function approveWrite(deps: WriteDeps, id: string, personId: string
   const done = await execute(deps.db, op, r.operation, input, personId, run)
   await deps.db.writeRequest.update({ where: { id }, data: { status: done.ok ? 'APPLIED' : 'FAILED', ...decided, result: json(done.result), ...(await made(deps.db, op, done.ok, done.result)) } })
   return { status: done.ok ? 'APPLIED' as const : 'FAILED' as const, result: done.result }
+}
+
+/**
+ * A client takes back one of its own proposals before anyone decides on it
+ * (Brandon, 15 Dec 2026: "so a mistaken proposal can be deleted without me").
+ * Only its own, only while it is still waiting; nothing runs. The row stays,
+ * as WITHDRAWN with the client's reason, because the audit log is never edited away.
+ */
+export async function withdrawWrite(db: Db, w: Writer, id: string, reason: unknown) {
+  if (!w.scopes.includes('write')) throw new WriteError(403, 'scope', 'Withdrawing a change needs the "write" scope.')
+  const why = typeof reason === 'string' ? reason.trim() : ''
+  if (!why) throw new WriteError(400, 'reason', 'Say why you are withdrawing it, in a sentence.')
+  const r = await db.writeRequest.findFirst({ where: { id, clientId: w.clientId } })
+  if (!r) throw new WriteError(404, 'not_found', 'No write with that id from this client.')
+  const n = await db.writeRequest.updateMany({ where: { id, clientId: w.clientId, status: 'PROPOSED' }, data: { status: 'WITHDRAWN', decidedAt: new Date(), decisionNote: `Withdrawn by the assistant: ${why.slice(0, 2000)}` } })
+  if (!n.count) throw new WriteError(409, 'not_pending', `That change is no longer waiting (it is ${r.status}), so there is nothing to withdraw.`)
+  return answer(await db.writeRequest.findUniqueOrThrow({ where: { id } }))
 }
 
 export async function rejectWrite(db: Db, id: string, personId: string, note?: string) {

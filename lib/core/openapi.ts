@@ -118,6 +118,7 @@ export function openApiSpec(origin: string) {
           },
         },
       },
+      '/writes/{id}/withdraw': { post: { summary: 'Withdraw one of your own proposals while it still waits. Body: { reason }. Nothing runs; it stays in the audit list as WITHDRAWN.', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['reason'], properties: { reason: { type: 'string' } } } } } }, responses: { 200: { description: 'Write', content: { 'application/json': { schema: { $ref: '#/components/schemas/Write' } } } }, ...errors } } },
       '/writes/{id}': { get: { summary: 'One of your writes, to see whether a proposal was approved.', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Write', content: { 'application/json': { schema: { $ref: '#/components/schemas/Write' } } } }, ...errors } } },
       ...Object.fromEntries(Object.entries(SUMMARIES).map(([name, s]) => [`/summaries/${name}`, {
         get: {
@@ -159,7 +160,7 @@ export function openApiSpec(origin: string) {
           type: 'object',
           properties: {
             write_id: { type: 'string' }, operation: { type: 'string' }, gate: { type: 'string', enum: ['APPLY', 'PROPOSE'] },
-            status: { type: 'string', enum: ['APPLIED', 'PROPOSED', 'REJECTED', 'STALE', 'FAILED', 'UNDONE'] }, message: { type: 'string' },
+            status: { type: 'string', enum: ['APPLIED', 'PROPOSED', 'REJECTED', 'STALE', 'FAILED', 'UNDONE', 'WITHDRAWN'] }, message: { type: 'string' },
             result: {}, replayed: { type: 'boolean' }, dry_run: { type: 'boolean' },
           },
         },

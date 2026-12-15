@@ -253,7 +253,13 @@ write carries `approval`:
 `by` must be one active team member (not an outside contact); the words are
 kept with the write in the audit row, and the tool runs as that person, so
 Mouse shows the change as theirs. It records a yes already given in chat; it
-is not a second approval. Without `send` an outward write waits on the Agent
+is not a second approval. Instead of `approval`, a `reason` that names exactly
+one team member counts the same way ("Brandon approved this exact text and said
+Send"); a reason naming nobody, or two people, is refused with nothing stored.
+For `send_email`, put `confirmed: true` in the input once the text is approved.
+A proposal of yours that is still waiting can be taken back with MCP
+`withdraw_change` or `POST /api/v1/writes/{id}/withdraw` with `{ reason }`: it
+never runs and stays listed as `WITHDRAWN`. Without `send` an outward write waits on the Agent
 changes page. `approval` may go on any other write too, for the same
 attribution. Marking a PO `SENT` with `update_purchase_order` is outward, as
 emailed is sent.

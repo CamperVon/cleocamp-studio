@@ -12,7 +12,7 @@ const OP_LABEL: Record<string, string> = {
   log_inventory_event: 'Stock movement', update_component: 'Component change',
   ask_research_question: 'Research question', post_research_report: 'Research report',
 }
-const STATUS: Record<string, string> = { APPLIED: 'done', PROPOSED: 'waiting', REJECTED: 'rejected', STALE: 'stale', FAILED: 'refused', UNDONE: 'undone' }
+const STATUS: Record<string, string> = { APPLIED: 'done', PROPOSED: 'waiting', REJECTED: 'rejected', STALE: 'stale', FAILED: 'refused', UNDONE: 'undone', WITHDRAWN: 'withdrawn by the assistant' }
 
 /** What the change asks for, in a line: its main fields, nothing long. */
 function gist(input: unknown): string {

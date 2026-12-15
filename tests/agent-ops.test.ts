@@ -272,3 +272,56 @@ test('the to-do left because create_purchase_order was missing is resolved throu
   assert.equal(r.status, 200, JSON.stringify(r.json))
   assert.equal((await db.actionItem.findUniqueOrThrow({ where: { id: item.id } })).resolved, true)
 })
+
+// ── sending what Brandon approved, and withdrawing a mistake (15 Dec 2026) ──
+
+test('send_email from Poke with confirmed:true and Brandon\'s words sends at once, as Brandon; list_operations says so', async () => {
+  const list = JSON.parse((await callTool('list_operations', {})).text)
+  assert.equal(list.operations.find((o: { name: string }) => o.name === 'send_email').gate, 'APPLY', 'send_email applies now for Poke')
+  calls.length = 0
+  const input = { to: 'jane@cleocamp.com', subject: 'Silver bags', body: 'Hi Jane, the silver bags are ready.', confirmed: true }
+  const r = await post({ operation: 'send_email', input, idempotency_key: k(), reason: 'Brandon approved the exact text in chat and said Send', approval: { by: 'Brandon', words: 'Send' } }, keys.poke, fakeRun)
+  assert.equal(r.status, 200, JSON.stringify(r.json))
+  assert.equal(r.json.status, 'APPLIED')
+  assert.deepEqual(calls.map((c) => c.tool), ['send_email'])
+  assert.equal(calls[0].personId, (await db.person.findFirstOrThrow({ where: { name: 'Brandon' } })).id, 'it runs as the person who approved it')
+  assert.equal(await db.writeRequest.count({ where: { operation: 'send_email', status: 'PROPOSED', clientId: 'poke' } }), 0, 'nothing waits under Agent changes')
+
+  const nosend = await post({ operation: 'send_email', input, idempotency_key: k(), reason: 'x' }, keys.nosend, fakeRun)
+  assert.equal(nosend.status, 202, 'a key without send still waits for a person')
+})
+
+test('a client withdraws its own waiting proposal; it never runs, and another client cannot touch it', async () => {
+  const p = await post({ operation: 'send_email', input: { to: 'jane@cleocamp.com', subject: 'oops', body: 'wrong one', confirmed: true }, idempotency_key: k(), reason: 'proposed by mistake' }, keys.nosend, fakeRun)
+  assert.equal(p.json.status, 'PROPOSED')
+  const id = p.json.write_id
+  const other = await core.handleV1(new Request(`${ORIGIN}/api/v1/writes/${id}/withdraw`, { method: 'POST', headers: { authorization: `Bearer ${keys.poke}`, 'content-type': 'application/json' }, body: JSON.stringify({ reason: 'not mine' }) }), { db })
+  assert.equal(other.status, 404, 'only the client that proposed it')
+  const noReason = await callTool('withdraw_change', { write_id: id, reason: '' }, { key: keys.nosend })
+  assert.equal(noReason.isError, true)
+  calls.length = 0
+  const w = await callTool('withdraw_change', { write_id: id, reason: 'Sent to the wrong person' }, { key: keys.nosend })
+  assert.equal(w.isError, false, w.text)
+  assert.equal(JSON.parse(w.text).status, 'WITHDRAWN')
+  const row = await db.writeRequest.findUniqueOrThrow({ where: { id } })
+  assert.equal(row.status, 'WITHDRAWN')
+  assert.match(row.decisionNote ?? '', /Sent to the wrong person/)
+  await assert.rejects(write.approveWrite({ db, runTool: fakeRun }, id, 'x'), (e) => e instanceof write.WriteError && e.code === 'not_pending')
+  assert.equal(calls.length, 0, 'a withdrawn send never runs')
+  const again = await callTool('withdraw_change', { write_id: id, reason: 'again' }, { key: keys.nosend })
+  assert.equal(again.isError, true, 'only while it waits')
+})
+
+test('an approval written in the reason counts when it names exactly one team member', async () => {
+  calls.length = 0
+  const input = { to: 'jane@cleocamp.com', subject: 'Tutu count', body: 'Hi Jane', confirmed: true }
+  const r = await post({ operation: 'send_email', input, idempotency_key: k(), reason: 'Brandon approved the exact email text in chat and said Send' }, keys.poke, fakeRun)
+  assert.equal(r.status, 200, JSON.stringify(r.json))
+  assert.equal(r.json.status, 'APPLIED')
+  assert.equal(r.json.audit.input._approval.by, 'Brandon')
+  assert.equal(calls[0].personId, 'p_brandon')
+  const nobody = await post({ operation: 'send_email', input, idempotency_key: k(), reason: 'the team wanted it' }, keys.poke, fakeRun)
+  assert.equal(nobody.status, 400)
+  assert.equal(nobody.json.error.code, 'approval_required')
+  assert.equal(calls.length, 1, 'a reason that names nobody sends nothing')
+})

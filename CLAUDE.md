@@ -293,7 +293,10 @@ data. That must not happen again.
   `apply` every operation applies at once. OUTWARD ones (email, a PO to a
   vendor or marked SENT, a customer's Shopify order, refunds, permanent
   deletes) also need the `send` scope and an `approval` naming one active team
-  member and their words; the tool then runs as that person. That records a
+  member and their words, or a reason naming exactly one team member (Brandon,
+  15 Dec 2026: "confirmed:true plus a reason recording Brandon's approval
+  means apply now"); the tool then runs as that person. A client withdraws
+  its own waiting proposal with `withdraw_change`. That records a
   yes given in chat; never make it a second approval, and never let an
   outward write apply without it. Customer support replies stay a person's
   tap (Mouse cannot send them either). Scopes are per-client switches on the
