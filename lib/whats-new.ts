@@ -560,6 +560,11 @@ export const WHATS_NEW: Update[] = [
     title: 'Poke can do anything Mouse can',
     text: 'Poke can now do anything Mouse can do, including drafting purchase orders, without leaving Mouse a to-do. Anything that emails, touches a customer\'s order, refunds or deletes still needs Brandon, Cleo or Jane\'s yes, and Poke records whose yes it was. Everything it does is listed on Agent changes, where you can undo it.',
   },
+  {
+    on: '2026-12-16', path: '/agent-changes',
+    title: 'Poke sends emails you approved',
+    text: 'When you approve an email\'s exact text to Poke and say send, it now goes out straight away through Mouse, as you, instead of waiting on the Agent changes page. Poke can also take back something it proposed by mistake; it shows there as "withdrawn by the assistant".',
+  },
 ]
 
 /**
