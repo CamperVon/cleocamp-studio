@@ -49,7 +49,7 @@ before(async () => {
   await db.vendor.create({ data: { id: 'v_lor', name: 'Lorena and Santos', role: 'MANUFACTURER', documentLanguage: 'both' } })
   await db.product.create({ data: { id: 'pr_bag', name: 'Denim Cleo Bag' } })
   await db.colorway.create({ data: { id: 'cw_blue', productId: 'pr_bag', customerName: 'Baby Blue' } })
-  await db.productVariant.create({ data: { id: 'pv_blue', productId: 'pr_bag', colorwayId: 'cw_blue', size: 'OS', sku: 'HCD101-DBL-OS' } })
+  await db.productVariant.create({ data: { id: 'pv_blue', productId: 'pr_bag', colorwayId: 'cw_blue', size: 'OS', newSku: 'HCD101-DBL-OS' } })
   await db.purchaseOrder.create({ data: { poNumber: '2425', vendorId: 'v_lor', status: 'SENT', language: 'en_es' } })
   // The same scopes a client would hold without the new one: it may write and apply, but not send.
   await db.apiClient.create({ data: { id: 'nosend', name: 'Writer without send', scopes: ['read', 'write', 'apply'] } })

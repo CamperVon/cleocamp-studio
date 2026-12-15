@@ -29,7 +29,7 @@ export async function purchaseOrderPrinted(db: Db, poNumber: string) {
         select: {
           description: true, descriptionAlt: true, qtyOrdered: true, qtyReceived: true, unit: true, unitAlt: true, unitCostCents: true,
           snapProductName: true, snapColorway: true, snapSize: true,
-          component: { select: { name: true } }, productVariant: { select: { sku: true, size: true, productId: true, colorwayId: true, product: { select: { name: true } }, colorway: { select: { customerName: true } } } },
+          component: { select: { name: true } }, productVariant: { select: { sku: true, newSku: true, size: true, productId: true, colorwayId: true, product: { select: { name: true } }, colorway: { select: { customerName: true } } } },
         },
       },
     },
@@ -40,8 +40,10 @@ export async function purchaseOrderPrinted(db: Db, poNumber: string) {
   const lines = sortPoLines(po.lines).map((l, i) => {
     const qty = Number(l.qtyOrdered)
     const name = l.description ?? (l.productVariant ? [l.productVariant.product.name, l.productVariant.colorway?.customerName, l.productVariant.size].filter(Boolean).join(' / ') : l.component?.name ?? '')
+    // Only words someone typed for this order need a second language; a catalogue name prints as it is.
+    const ownWords = l.description != null || (!l.productVariant && !l.component)
     return {
-      line: i + 1, item: name, item_second_language: l.descriptionAlt, sku: l.productVariant?.sku ?? null, qty, unit: l.unit, unit_second_language: l.unitAlt,
+      own_words: ownWords, line: i + 1, item: name, item_second_language: l.descriptionAlt, sku: l.productVariant ? (l.productVariant.newSku ?? l.productVariant.sku ?? null) : null, qty, unit: l.unit, unit_second_language: l.unitAlt,
       unit_cost_cents: l.unitCostCents, line_total_cents: l.unitCostCents == null ? null : Math.round(qty * l.unitCostCents), received: Number(l.qtyReceived),
     }
   })
@@ -59,7 +61,7 @@ export async function purchaseOrderPrinted(db: Db, poNumber: string) {
     // A bilingual order whose own words are missing their second language prints them once, in English only.
     missing_second_language: bilingual ? [
       ...(po.notes && !po.notesAlt ? ['notes'] : []), ...(po.paymentTerms && !po.paymentTermsAlt ? ['payment terms'] : []),
-      ...lines.filter((l) => l.item && !l.sku && !l.item_second_language).map((l) => `line ${l.line} description`),
+      ...lines.filter((l) => l.own_words && l.item && !l.item_second_language).map((l) => `line ${l.line} description`),
       ...lines.filter((l) => !l.unit_second_language).map((l) => `line ${l.line} unit`),
     ] : [],
   }
