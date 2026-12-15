@@ -68,7 +68,8 @@ export async function runTool(db: Db, t: McpTool, args: unknown, caller: Pick<Ca
 /** Every tool Claude's connector gets: the read-only ones, then the two that pass something on. */
 export const ALL_TOOLS = [...MCP_TOOLS, tellMouse, tellClaudeCode] as McpTool[]
 
-const annotationsFor = (t: McpTool) => t.writes
+// mouse_lookup runs outside the read-only transaction (Mouse's look-ups use the app's own connection) but changes nothing.
+const annotationsFor = (t: McpTool) => t.writes && t.name !== 'mouse_lookup'
   ? { title: t.title, readOnlyHint: false, destructiveHint: t.name === 'tell_mouse', idempotentHint: t.name === 'make_change' || t.name === 'get_research_task', openWorldHint: t.name === 'tell_mouse' }
   : { title: t.title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
 
@@ -80,7 +81,10 @@ const annotationsFor = (t: McpTool) => t.writes
  */
 export const AGENT_INSTRUCTIONS =
   'Studio Mouse is the internal admin app of Cleo Camp, a small apparel brand in Los Angeles. These tools read its records, and make_change ' +
-  'changes them through the same tools Mouse uses: some changes apply at once, others wait for Brandon, Cleo or Jane to approve (check_change). ' +
+  'does anything Mouse can do that changes something, through the same tools Mouse uses (every Mouse tool is an operation of the same name; ' +
+  'list_operations has them all). With the apply scope a change applies at once; without it, it waits for Brandon, Cleo or Jane (check_change). ' +
+  'Outward ones (email, sending a PO, a customer\'s order, refunds, permanent deletes) need the send scope and approval: who said to, in their words. ' +
+  'mouse_lookup runs Mouse\'s own look-ups (Shopify search, reorder math, kept files, email); get_document gives a PO as the vendor reads it, PDF included. ' +
   'describe_schema lists every table you can read with its fields and what they mean; query_records and get_record read any of them; ' +
   'changes_since is the change feed for keeping a copy current; search_chat_history, get_chat_thread and list_recent_chat_threads read what ' +
   'Brandon, Cleo and Jane said to Mouse and what Mouse replied and did (with the "chats" scope; a sender is named only where the message was tagged, otherwise "unknown"); summary runs the same calculations the app uses (reorder math, inventory ' +

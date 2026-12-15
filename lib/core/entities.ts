@@ -14,8 +14,11 @@ import type { DictField, DictModel, Dictionary } from '@/lib/core/schema-parse'
  *   chats          conversations with Mouse
  *   system         the app's own telemetry
  *   write          not a table scope: lets a client ask for writes (lib/core/write.ts)
- *   apply          not a table scope: with write, the client's PO, stock and component
- *                  changes apply at once instead of waiting for approval (14 Dec 2026)
+ *   apply          not a table scope: with write, the client's changes apply at once
+ *                  instead of waiting for approval (14 Dec 2026; every operation since 15 Dec)
+ *   send           not a table scope: with write and apply, outward changes (email, a
+ *                  customer's order, refunds, permanent deletes) apply at once when the
+ *                  write carries a team member's approval (15 Dec 2026, lib/core/mouse-ops.ts)
  *   never          not readable by any client, on any scope
  *
  * hidden: fields never returned, whatever the scope (secrets, raw file bytes).
@@ -23,7 +26,7 @@ import type { DictField, DictModel, Dictionary } from '@/lib/core/schema-parse'
  * system: where the rows come from, for provenance.
  */
 
-export const SCOPES = ['read', 'contacts', 'pii', 'correspondence', 'chats', 'system', 'write', 'apply'] as const
+export const SCOPES = ['read', 'contacts', 'pii', 'correspondence', 'chats', 'system', 'write', 'apply', 'send'] as const
 export type Scope = (typeof SCOPES)[number]
 
 export type EntityRule = {

@@ -94,7 +94,17 @@ export function openApiSpec(origin: string) {
       '/research': { get: { summary: 'Research tasks Mouse has handed out. Poll this.', parameters: [{ name: 'status', in: 'query', schema: { type: 'string', enum: ['open', 'reported', 'all'], default: 'open' } }], responses: { 200: { description: 'Tasks, each with its version' }, ...errors } } },
       '/research/{id}': { get: { summary: 'One research task: brief, files, what we pay now by componentId, questions and answers, the report as stored, and its version (send it as expected_version with post_research_report). The first read marks it picked up.', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Task' }, ...errors } } },
       '/research/{id}/files/{fileId}': { get: { summary: 'A file sent with the task or its report. Only files on that task.', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'fileId', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'The file' }, ...errors } } },
-      '/operations': { get: { summary: 'The write operations: what each does, its gate for your key (APPLY now, or PROPOSE for a person to approve; the apply scope makes some apply now), and its input schema.', responses: { 200: { description: 'Operations' }, ...errors } } },
+      '/operations': { get: { summary: 'Every write operation (each of Mouse\'s tools that changes something): what it does, its gate for your key (APPLY now, or PROPOSE for a person to approve), whether it is outward, how it is undone, its input schema; and the look-ups.', responses: { 200: { description: 'Operations and look-ups' }, ...errors } } },
+      '/lookups': {
+        post: {
+          summary: 'Run one of Mouse\'s look-ups ({ lookup, input }): Shopify search, reorder math, kept files, email and more. Changes nothing. Each needs the scopes /operations lists for it.',
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['lookup'], properties: { lookup: { type: 'string' }, input: { type: 'object' } } } } } },
+          responses: { 200: { description: '{ lookup, result }' }, ...errors },
+        },
+      },
+      '/purchase-orders/{number}': { get: { summary: 'What a purchase order prints, in each language it prints in, with deposit and balance and any second-language wording missing.', parameters: [{ name: 'number', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Printed content' }, ...errors } } },
+      '/purchase-orders/{number}/document': { get: { summary: 'The purchase order PDF as the vendor receives it.', parameters: [{ name: 'number', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'application/pdf' }, ...errors } } },
+      '/files/{id}': { get: { summary: 'A kept file from Files: its bytes, or its link as JSON.', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'The file' }, ...errors } } },
       '/writes': {
         post: {
           summary: 'Make a change. Needs the write scope. The same idempotency_key returns the first result. A change to an existing record needs expected_version (the _meta.version you read). dry_run: true changes nothing.',
@@ -139,6 +149,10 @@ export function openApiSpec(origin: string) {
           properties: {
             operation: { type: 'string' }, input: { type: 'object' }, idempotency_key: { type: 'string', minLength: 8, maxLength: 200 },
             reason: { type: 'string' }, source_ref: { type: 'string' }, expected_version: { type: 'integer' }, dry_run: { type: 'boolean' },
+            approval: {
+              type: 'object', required: ['by', 'words'], description: 'Who on the team said to, and their words. Required to apply an outward operation at once (with the send scope); the change then runs as them.',
+              properties: { by: { type: 'string' }, words: { type: 'string' }, at: { type: 'string', format: 'date-time' } },
+            },
           },
         },
         Write: {

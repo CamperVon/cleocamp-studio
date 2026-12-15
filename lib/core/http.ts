@@ -7,10 +7,13 @@ import { getResearchTask, listResearchTasks, ResearchError, researchFile } from 
 import { getWrite, listOperations, operationSchemas, performWrite, WriteError, type ToolRunner } from '@/lib/core/write'
 import { auditDetail, getChatThread, listRecentChatThreads, searchChatHistory } from '@/lib/core/chats'
 import { findModel, ruleFor } from '@/lib/core/entities'
+import { listLookups, runLookup } from '@/lib/core/lookups'
+import { DocumentError, keptFile, purchaseOrderPdf, purchaseOrderPrinted } from '@/lib/core/documents'
 
 /**
- * /api/v1: the REST surface over lib/core (13 Dec 2026). GET reads; the one
- * POST is /writes, which goes through the gates in lib/core/write.ts. Every call needs a client key (lib/core/auth.ts) except the
+ * /api/v1: the REST surface over lib/core (13 Dec 2026). GET reads; POST
+ * /writes goes through the gates in lib/core/write.ts, and POST /lookups runs
+ * Mouse's own look-ups, which change nothing (15 Dec 2026). Every call needs a client key (lib/core/auth.ts) except the
  * OpenAPI document itself; every call is logged (never its content) and
  * counted against the client's per-minute limit.
  */
@@ -25,8 +28,9 @@ export async function handleV1(req: Request, deps: V1Deps): Promise<Response> {
   const url = new URL(req.url)
   const parts = url.pathname.replace(/^\/api\/v1\/?/, '').split('/').filter(Boolean).map(decodeURIComponent)
   const isWrite = parts[0] === 'writes' && parts.length === 1
-  if (isWrite ? req.method !== 'POST' : req.method !== 'GET') {
-    return fail(405, 'method_not_allowed', isWrite ? 'POST a write here.' : 'Only GET here. Every change goes through POST /api/v1/writes.', { allow: isWrite ? 'POST' : 'GET' })
+  const isLookup = parts[0] === 'lookups' && parts.length === 1
+  if (isWrite || isLookup ? req.method !== 'POST' : req.method !== 'GET') {
+    return fail(405, 'method_not_allowed', isWrite ? 'POST a write here.' : isLookup ? 'POST a look-up here: { lookup, input }.' : 'Only GET here. Every change goes through POST /api/v1/writes.', { allow: isWrite || isLookup ? 'POST' : 'GET' })
   }
   if (parts[0] === 'openapi.json') return json(openApiSpec(url.origin))
 
@@ -46,12 +50,12 @@ export async function handleV1(req: Request, deps: V1Deps): Promise<Response> {
   let errorKind: string | null = null
   const audit: { detail?: unknown } = {}
   try {
-    const res = isWrite ? await write_(req, caller, deps) : await route_(parts, url.searchParams, caller, deps, ctx, url.origin, audit)
+    const res = isWrite ? await write_(req, caller, deps) : isLookup ? await lookup_(req, caller, deps) : await route_(parts, url.searchParams, caller, deps, ctx, url.origin, audit)
     ok = res.status < 400
     if (!ok) errorKind = String(res.status)
     return res
   } catch (e) {
-    if (e instanceof ReadError || e instanceof ResearchError) { errorKind = e.code; return fail(e.status, e.code, e.message) }
+    if (e instanceof ReadError || e instanceof ResearchError || e instanceof DocumentError) { errorKind = e.code; return fail(e.status, e.code, e.message) }
     if (e instanceof WriteError) { errorKind = e.code; return json({ error: { code: e.code, message: e.message, ...(e.detail !== undefined ? { current: e.detail } : {}) } }, e.status) }
     errorKind = 'internal'
     console.error('[v1] failed', e)
@@ -59,6 +63,12 @@ export async function handleV1(req: Request, deps: V1Deps): Promise<Response> {
   } finally {
     await logCall(deps.db, { tool, ok, errorKind, started, clientId: caller.clientId, surface: 'v1', detail: audit.detail })
   }
+}
+
+async function lookup_(req: Request, caller: KeyCaller, deps: V1Deps): Promise<Response> {
+  let body: { lookup?: unknown; input?: unknown }
+  try { body = await req.json() } catch { return fail(400, 'bad_json', 'Send a JSON body: { lookup, input }.') }
+  return json(await runLookup({ db: deps.db, runTool: deps.runTool }, caller.scopes, String(body?.lookup ?? ''), body?.input ?? {}))
 }
 
 async function write_(req: Request, caller: KeyCaller, deps: V1Deps): Promise<Response> {
@@ -108,7 +118,27 @@ async function route_(parts: string[], params: URLSearchParams, caller: KeyCalle
       if (!a) return json({ summaries: Object.entries(SUMMARIES).map(([name, s]) => ({ name, description: s.description, params: s.params })) })
       return json({ summary: a, as_of: new Date().toISOString(), result: await readOnly(deps.db, (tx) => runSummary(tx, a, params, caller, ctx)) })
     case 'operations':
-      return json({ operations: listOperations(caller.scopes), input_schemas: await operationSchemas(), how: 'POST /api/v1/writes with { operation, input, idempotency_key, reason, source_ref?, expected_version?, dry_run? }' })
+      return json({
+        operations: listOperations(caller.scopes), input_schemas: await operationSchemas(), lookups: await listLookups(caller.scopes),
+        how: 'POST /api/v1/writes with { operation, input, idempotency_key, reason, source_ref?, expected_version?, dry_run?, approval? }. Look-ups: POST /api/v1/lookups with { lookup, input }.',
+      })
+    case 'purchase-orders': {
+      if (!caller.scopes.includes('read')) return fail(403, 'scope', 'Purchase order documents need the "read" scope.')
+      if (!a) return fail(404, 'not_found', 'GET /api/v1/purchase-orders/{number} or /api/v1/purchase-orders/{number}/document.')
+      if (!b) return json(await readOnly(deps.db, (tx) => purchaseOrderPrinted(tx, a)))
+      if (b !== 'document') return fail(404, 'not_found', 'GET /api/v1/purchase-orders/{number}/document for the PDF.')
+      const printed = await readOnly(deps.db, (tx) => purchaseOrderPrinted(tx, a))
+      const pdf = await purchaseOrderPdf(printed.po_number)
+      if (!pdf) return fail(404, 'not_found', `No purchase order ${a}.`)
+      return new Response(new Uint8Array(pdf), { headers: { 'content-type': 'application/pdf', 'content-disposition': `inline; filename="PO-${printed.po_number}.pdf"`, 'cache-control': 'private, no-store' } })
+    }
+    case 'files': {
+      if (!caller.scopes.includes('read')) return fail(403, 'scope', 'Kept files need the "read" scope.')
+      if (!a) return fail(404, 'not_found', 'GET /api/v1/files/{id}. List them with /api/v1/entities/StoredFile.')
+      const f = await readOnly(deps.db, (tx) => keptFile(tx, a))
+      if (f.url) return json({ id: f.id, title: f.title, url: f.url, notes: f.notes })
+      return new Response(new Uint8Array(Buffer.from(f.data, 'base64')), { headers: { 'content-type': f.mediaType, 'content-disposition': `inline; filename="${f.filename.replace(/[^\w.\- ]/g, '_')}"`, 'cache-control': 'private, no-store' } })
+    }
     case 'research': {
       if (!caller.scopes.includes('read')) return fail(403, 'scope', 'Research tasks need the "read" scope.')
       if (!a) return json(await listResearchTasks(deps.db, params.get('status') ?? 'open'))

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { Db } from '@/lib/core/read'
+import { isOutward, MOUSE_EXPOSURE } from '@/lib/core/mouse-ops'
 
 /**
  * Writes by outside clients (Brandon, 13 Dec 2026: Poke "just needs to be
@@ -28,8 +29,14 @@ import type { Db } from '@/lib/core/read'
  * gets the facts or his approval in chat first, so approving again in Mouse
  * was double work). That is a per-client permission switched on the Connector
  * page, never a rule for one named agent; every other check still holds.
- * Anything that sends (email, invoices, support replies), refunds or deletes
- * is not an operation at all.
+ * Since 15 Dec 2026 every Mouse tool that changes something is an operation
+ * (Brandon: "expose everything to Poke"). The ones that send, reach a
+ * customer's order, refund or delete for good are OUTWARD: applied at once
+ * only for a key holding `send` as well, with `approval` naming who on the
+ * team said to and their words (the record of a yes already given in chat,
+ * not a second one), and the tool then runs as that person. Customer support
+ * replies are still not an operation: Mouse cannot send them either; they are
+ * a person's tap on the Support page (see lib/core/mouse-ops.ts).
  *
  * Every request, whatever its outcome, is a WriteRequest row: the audit log
  * and the approval queue in one.
@@ -49,7 +56,8 @@ const runMouseTool: ToolRunner = async (tool, input, personId) => {
   const [{ TOOLS }, { asPerson }] = await Promise.all([import('@/lib/mouse/tools'), import('@/lib/mouse/actor')])
   const t = TOOLS[tool]
   if (!t) throw new Error(`Mouse has no tool "${tool}"`)
-  return asPerson(personId, () => t.run(input))
+  // A client has no chat: tools that read a chat thread (keep_file) have operations of their own.
+  return asPerson(personId, () => t.run(input, {}))
 }
 
 /** The Mouse tool definitions, for building input schemas. Loaded lazily (they pull in the whole app). */
@@ -67,6 +75,12 @@ type Target = { entity: string; id: string; version: number; current: unknown }
 type Op = {
   summary: string
   gate: Gate
+  /** Reaches outside the app or cannot be undone, for this input: needs the `send` scope and an approval to apply at once (lib/core/mouse-ops.ts). */
+  outward?: (input: Record<string, unknown>) => boolean
+  /** How it is reversed, in words, for the capability matrix. */
+  undoText?: string
+  /** For a write that made a record the result does not name by id: find it. */
+  recordOf?: (db: Db, result: unknown) => Promise<{ entity: string; id: string } | null>
   /** A PROPOSE operation that runs at once for a client holding the `apply` scope. */
   appliesWithScope?: true
   /** The Mouse tool this runs. */
@@ -240,7 +254,61 @@ const RESEARCH_OPS: Record<string, Op> = {
   },
 }
 
-export const OPERATIONS: Record<string, Op> = {
+// ── files from a client that has no chat (15 Dec 2026) ─────────────
+
+const fileBytes = z.object({ filename: z.string().min(1).max(200), mediaType: z.string().min(3).max(120), data: z.string().min(1).describe('base64, at most 4 MB') }).strict()
+const fileLink = z.object({ kind: z.enum(['product', 'component', 'vendor', 'purchase_order']), id: z.string().min(1) }).strict()
+
+const keepFileInput = z.object({
+  title: z.string().min(1).max(300), file: fileBytes,
+  links: z.array(fileLink).max(50).optional().describe('What it is about. A photo kept on a purchase order prints on its PDF and goes with the PO email.'),
+  notes: z.string().max(4000).optional(),
+}).strict()
+
+const colourPhotoInput = z.object({ productId: z.string().min(1), colorwayId: z.string().min(1), file: fileBytes }).strict()
+
+const fingerprint = (i: Record<string, unknown>) => {
+  const f = i.file as { filename: string; mediaType: string; data: string } | undefined
+  if (!f) return i
+  return { ...i, file: { filename: f.filename, mediaType: f.mediaType, bytes: Buffer.byteLength(f.data, 'base64'), sha256: createHash('sha256').update(f.data).digest('hex') } }
+}
+
+const FILE_OPS: Record<string, Op> = {
+  keep_file: {
+    summary: 'Keep a file in Files (Mouse\'s keep_file), sent as bytes since a client has no chat attachment: a colour card, a spec sheet, a reference photo. Link it to products, components, vendors or a PO; a photo on a PO prints on it and goes with its email.',
+    gate: 'PROPOSE', appliesWithScope: true, input: keepFileInput, stored: fingerprint, creates: 'StoredFile',
+    run: async (_db, i) => {
+      const { keepFile } = await import('@/lib/files')
+      const f = i.file as { filename: string; mediaType: string; data: string }
+      const links = ((i.links as Array<{ kind: string; id: string }> | undefined) ?? []).map((l) => ({ kind: l.kind, recordId: l.id }))
+      const r = await keepFile({ title: String(i.title), filename: f.filename, mediaType: f.mediaType, base64: f.data, notes: (i.notes as string) ?? null, links })
+      return r.ok ? { kept: true, id: r.id, title: i.title, linked: links.length } : { kept: false, error: r.error }
+    },
+  },
+  set_colour_photo: {
+    summary: 'Give a colour that is not on Shopify a photo (Mouse\'s set_colour_photo), sent as bytes. A colour Shopify sells takes its photo from Shopify and is refused.',
+    gate: 'PROPOSE', appliesWithScope: true, input: colourPhotoInput, stored: fingerprint,
+    run: async (_db, i) => {
+      const { setColourPhoto } = await import('@/lib/variant-photos')
+      const r = await setColourPhoto(null, i, i.file as { filename: string; mediaType: string; data: string })
+      return r.ok ? r : { ...r, error: (r as { reason?: string }).reason ?? 'Refused.' }
+    },
+  },
+}
+
+/** Cancel a PO this client drafted, while it is still a draft. */
+const undoDraftPo = async (db: Db, r: unknown) => {
+  const n = (r as { poNumber?: unknown } | null)?.poNumber
+  if (typeof n !== 'string') return 'Nothing to undo: no purchase order was made.'
+  const po = await db.purchaseOrder.findUnique({ where: { poNumber: n }, select: { status: true } })
+  if (!po) return `PO ${n} is gone already.`
+  if (po.status !== 'DRAFT') return `PO ${n} is ${po.status} now, not a draft, so it was left as it is. Cancel or close it in the app.`
+  await db.purchaseOrder.update({ where: { poNumber: n }, data: { status: 'CANCELLED' } })
+  await db.note.create({ data: { entityType: 'PURCHASE_ORDER', entityId: n, source: 'SYSTEM', content: `Draft PO ${n} cancelled: an outside assistant's draft, undone on the Agent changes page.` } })
+  return `Cancelled draft PO ${n} (kept, marked CANCELLED).`
+}
+
+const HAND_WRITTEN: Record<string, Op> = {
   add_note: {
     summary: 'Record something worth keeping (Mouse\'s add_note). Mouse reads it labelled as written by an outside assistant.',
     gate: 'APPLY', tool: 'add_note', after: markSource('note'), creates: 'Note',
@@ -341,6 +409,44 @@ export const OPERATIONS: Record<string, Op> = {
     },
   },
   ...RESEARCH_OPS,
+  ...FILE_OPS,
+}
+
+/**
+ * Every other Mouse tool that changes something, as an operation of the same
+ * name (Brandon, 15 Dec 2026: "expose everything"). Each runs Mouse's own tool
+ * with Mouse's checks; it applies at once for a key holding write and apply,
+ * and waits on the Agent changes page otherwise. lib/core/mouse-ops.ts says
+ * which are outward and how each is undone.
+ */
+function generated(): Record<string, Op> {
+  const out: Record<string, Op> = {}
+  for (const [tool, e] of Object.entries(MOUSE_EXPOSURE)) {
+    if (e.as !== 'operation' || HAND_WRITTEN[tool]) continue
+    out[tool] = {
+      summary: `Mouse's ${tool} tool, with every check it makes. list_operations gives its full description and fields.`,
+      gate: 'PROPOSE', appliesWithScope: true, tool,
+      ...(tool === 'create_purchase_order' ? {
+        summary: 'Draft a purchase order (Mouse\'s create_purchase_order). Always a DRAFT: nothing is sent. Answers with the PO number. Vendor, lines (componentId, productVariantId or a description), dates, currency, deposit percent, payment terms, delivery address, notes, and language (en, es, it, en_es, en_it) with the second-language wording (descriptionAlt, unitAlt, paymentTermsAlt, notesAlt) for a bilingual document. Read the document back with get_document.',
+        undo: async (db: Db, r: unknown) => undoDraftPo(db, r),
+        recordOf: async (db: Db, r: unknown) => {
+          const n = (r as { poNumber?: unknown } | null)?.poNumber
+          const po = typeof n === 'string' ? await db.purchaseOrder.findUnique({ where: { poNumber: n }, select: { id: true } }) : null
+          return po && { entity: 'PurchaseOrder', id: po.id }
+        },
+      } : {}),
+    }
+  }
+  return out
+}
+
+export const OPERATIONS: Record<string, Op> = { ...HAND_WRITTEN, ...generated() }
+for (const [name, o] of Object.entries(OPERATIONS)) {
+  const e = MOUSE_EXPOSURE[name]
+  if (e?.as === 'operation') {
+    if (e.outward) o.outward = (i) => isOutward(name, i)
+    o.undoText = e.undo
+  }
 }
 
 // ── input checks for tool operations ─────────────────────────────────
@@ -377,16 +483,44 @@ export function toolRefused(r: unknown): string | null {
 export type Writer = { clientId: string; scopes: readonly string[] }
 export type WriteBody = {
   operation?: unknown; input?: unknown; idempotency_key?: unknown; reason?: unknown
-  source_ref?: unknown; expected_version?: unknown; dry_run?: unknown
+  source_ref?: unknown; expected_version?: unknown; dry_run?: unknown; approval?: unknown
 }
 export type WriteDeps = { db: Db; runTool?: ToolRunner }
 
 const json = (v: unknown) => JSON.parse(JSON.stringify(v ?? null, (_k, x) => (typeof x === 'bigint' ? x.toString() : x)))
 const hashOf = (op: string, input: unknown) => createHash('sha256').update(JSON.stringify([op, input])).digest('hex')
 
-/** What happens to this operation for a client with these scopes. */
-export function gateFor(op: Pick<Op, 'gate' | 'appliesWithScope'>, scopes: readonly string[]): Gate {
-  return op.gate === 'PROPOSE' && op.appliesWithScope && scopes.includes('write') && scopes.includes('apply') ? 'APPLY' : op.gate
+/**
+ * What happens to this operation for a client with these scopes. An outward
+ * change (an email, a customer's order, a refund, a permanent delete) applies
+ * at once only with the `send` scope as well, and then only with an approval
+ * (performWrite refuses it without one); otherwise it waits for a person.
+ */
+export function gateFor(op: Pick<Op, 'gate' | 'appliesWithScope' | 'outward'>, scopes: readonly string[], input?: Record<string, unknown>): Gate {
+  const applies = op.gate === 'PROPOSE' && op.appliesWithScope && scopes.includes('write') && scopes.includes('apply')
+  if (!applies) return op.gate
+  if (input && op.outward?.(input) && !scopes.includes('send')) return 'PROPOSE'
+  return 'APPLY'
+}
+
+export type Approval = { personId: string; by: string; words: string; at: string | null }
+
+/**
+ * Who on the team said to do this, and their words. Required for an outward
+ * change applied at once; optional otherwise. Either way the tool then runs as
+ * that person, so Mouse's records carry their name, and the words are kept in
+ * the audit row. It records an approval given in chat; it is not a second one.
+ */
+export async function checkApproval(db: Db, raw: unknown): Promise<Approval | null> {
+  if (raw === undefined || raw === null) return null
+  const a = raw as { by?: unknown; words?: unknown; at?: unknown }
+  if (typeof raw !== 'object' || typeof a.by !== 'string' || !a.by.trim() || typeof a.words !== 'string' || a.words.trim().length < 2) {
+    throw new WriteError(400, 'approval', 'approval is { by: the team member\'s name or id, words: what they said, verbatim, at?: ISO time }.')
+  }
+  const by = a.by.trim()
+  const people = await db.person.findMany({ where: { active: true, external: false, OR: [{ id: by }, { name: { equals: by, mode: 'insensitive' } }, { name: { startsWith: `${by} `, mode: 'insensitive' } }] }, select: { id: true, name: true } })
+  if (people.length !== 1) throw new WriteError(400, 'approval', people.length ? `"${by}" matches ${people.length} people: give the id.` : `"${by}" is not a team member on file. Name Brandon, Cleo or Jane (or their id).`)
+  return { personId: people[0].id, by: people[0].name, words: a.words.trim().slice(0, 2000), at: typeof a.at === 'string' ? a.at.slice(0, 40) : null }
 }
 
 /** The operations, with the gate each has for the caller when its scopes are given. */
@@ -394,7 +528,9 @@ export function listOperations(scopes?: readonly string[]) {
   return Object.entries(OPERATIONS).map(([name, o]) => ({
     name, summary: o.summary, gate: scopes ? gateFor(o, scopes) : o.gate,
     ...(o.appliesWithScope ? { applies_now_with_scope: 'apply' } : {}),
+    ...(o.outward ? { outward: 'Sends, reaches a customer or cannot be undone (for some or all input): applies at once only with the send scope and an approval.' } : {}),
     needs_expected_version: !!o.target, mouse_tool: o.tool ?? null, undoable: !!o.undo,
+    undo: o.undoText ?? (o.undo ? 'Undo on the Agent changes page.' : 'No automatic undo: change it back with another operation.'),
   }))
 }
 
@@ -403,6 +539,14 @@ export async function operationSchemas(): Promise<Record<string, unknown>> {
   const defs = await mouseToolDefs(Object.values(OPERATIONS).map((o) => o.tool!).filter(Boolean))
   const out: Record<string, unknown> = {}
   for (const [name, o] of Object.entries(OPERATIONS)) out[name] = o.tool ? defs[o.tool]?.input_schema : z.toJSONSchema(o.input!)
+  return out
+}
+
+/** Mouse's own description of each operation that runs one of its tools. */
+export async function operationDescriptions(): Promise<Record<string, string>> {
+  const defs = await mouseToolDefs(Object.values(OPERATIONS).map((o) => o.tool!).filter(Boolean))
+  const out: Record<string, string> = {}
+  for (const [name, o] of Object.entries(OPERATIONS)) out[name] = o.tool ? `${o.tool === name ? '' : `${o.summary} `}${defs[o.tool]?.description ?? o.summary}`.trim() : o.summary
   return out
 }
 
@@ -435,7 +579,12 @@ export async function performWrite(deps: WriteDeps, w: Writer, body: WriteBody):
   const input = await validate(name, op, raw)
   const hash = hashOf(name, input)
   const dryRun = body.dry_run === true
-  const gate = gateFor(op, w.scopes)
+  const approval = await checkApproval(deps.db, body.approval)
+  const gate = gateFor(op, w.scopes, input)
+  const outward = !!op.outward?.(input)
+  if (outward && gate === 'APPLY' && !approval) {
+    throw new WriteError(400, 'approval_required', `${name} with this input reaches outside the app or cannot be undone. Send approval: { by, words } with who on the team said to and their exact words, or leave it to wait for a person on the Agent changes page.`)
+  }
 
   if (!dryRun) {
     const seen = await deps.db.writeRequest.findUnique({ where: { clientId_idempotencyKey: { clientId: w.clientId, idempotencyKey: key } } })
@@ -460,14 +609,16 @@ export async function performWrite(deps: WriteDeps, w: Writer, body: WriteBody):
       status: 200,
       body: {
         dry_run: true, operation: name, would: gate === 'APPLY' ? 'apply now' : 'wait for a person to approve on the Agent changes page',
-        gate, input: json(op.stored ? op.stored(input) : input), record: target ? { entity: target.entity, id: target.id, version: target.version, current: json(target.current) } : null,
+        gate, outward, runs_as: approval?.by ?? null, input: json(op.stored ? op.stored(input) : input), record: target ? { entity: target.entity, id: target.id, version: target.version, current: json(target.current) } : null,
         note: op.tool ? `Runs Mouse's ${op.tool} tool, with every check it makes. Some of those (duplicates, what a PO still owes) only run for real, so a dry run that passes can still be refused.` : undefined,
       },
     }
   }
 
   const base = {
-    clientId: w.clientId, idempotencyKey: key, requestHash: hash, operation: name, input: json(op.stored ? op.stored(input) : input), reason, sourceRef, gate,
+    clientId: w.clientId, idempotencyKey: key, requestHash: hash, operation: name, reason, sourceRef, gate,
+    // The approval rides with the input it approved, so the audit row and the Agent changes page show it.
+    input: json({ ...(op.stored ? op.stored(input) : input), ...(approval ? { _approval: approval } : {}) }),
     recordEntity: target?.entity ?? null, recordId: target?.id ?? null, recordVersion: target?.version ?? null,
   }
   let row
@@ -480,19 +631,27 @@ export async function performWrite(deps: WriteDeps, w: Writer, body: WriteBody):
   }
   if (gate === 'PROPOSE') return { status: 202, body: answer(row) }
 
-  const done = await execute(deps.db, op, name, input, null, run)
-  const saved = await deps.db.writeRequest.update({ where: { id: row.id }, data: { status: done.ok ? 'APPLIED' : 'FAILED', result: json(done.result), ...made(op, done.ok, done.result) } })
+  const done = await execute(deps.db, op, name, input, approval?.personId ?? null, run)
+  const saved = await deps.db.writeRequest.update({ where: { id: row.id }, data: { status: done.ok ? 'APPLIED' : 'FAILED', result: json(done.result), ...(await made(deps.db, op, done.ok, done.result)) } })
   return { status: done.ok ? 200 : 422, body: answer(saved) }
 }
 
 /** For a write that made a record, the audit row names it. */
-const made = (op: Op, ok: boolean, result: unknown) => {
+const made = async (db: Db, op: Op, ok: boolean, result: unknown) => {
+  if (ok && op.recordOf) {
+    const r = await op.recordOf(db, result).catch(() => null)
+    return r ? { recordEntity: r.entity, recordId: r.id } : {}
+  }
   const id = ok && op.creates ? idOf(result) : null
   return id ? { recordEntity: op.creates!, recordId: id } : {}
 }
 
 async function execute(db: Db, op: Op, name: string, input: Record<string, unknown>, personId: string | null, run: ToolRunner): Promise<{ ok: boolean; result: unknown }> {
   let result: unknown
+  // The approval is kept beside the input, never passed to the tool.
+  const { _approval: _a, ...clean } = input
+  void _a
+  input = clean
   try {
     result = op.run ? await op.run(db, input) : await run(op.tool!, input, personId)
   } catch (e) {
@@ -549,7 +708,7 @@ export async function approveWrite(deps: WriteDeps, id: string, personId: string
     }
   }
   const done = await execute(deps.db, op, r.operation, input, personId, run)
-  await deps.db.writeRequest.update({ where: { id }, data: { status: done.ok ? 'APPLIED' : 'FAILED', ...decided, result: json(done.result), ...made(op, done.ok, done.result) } })
+  await deps.db.writeRequest.update({ where: { id }, data: { status: done.ok ? 'APPLIED' : 'FAILED', ...decided, result: json(done.result), ...(await made(deps.db, op, done.ok, done.result)) } })
   return { status: done.ok ? 'APPLIED' as const : 'FAILED' as const, result: done.result }
 }
 

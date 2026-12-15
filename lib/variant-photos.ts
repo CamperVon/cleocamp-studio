@@ -70,8 +70,13 @@ export async function inlinePhoto(db: Db, url: string | null): Promise<string | 
  * Files (linked to the product), and every variant of that colour without a
  * Shopify link shows it. A colour Shopify sells takes its photo from Shopify.
  */
-export async function setColourPhoto(threadId: string | null | undefined, input: { productId?: unknown; colorwayId?: unknown; filename?: unknown }) {
-  if (!threadId) return { ok: false, reason: 'A photo can only be set from a chat conversation. Ask them to attach it in chat.' }
+export async function setColourPhoto(
+  threadId: string | null | undefined,
+  input: { productId?: unknown; colorwayId?: unknown; filename?: unknown },
+  /** The photo itself, from a client that has no chat (an outside agent, 15 Dec 2026). */
+  supplied?: { filename: string; mediaType: string; data: string },
+) {
+  if (!threadId && !supplied) return { ok: false, reason: 'A photo can only be set from a chat conversation. Ask them to attach it in chat.' }
   const { db } = await import('@/lib/db')
   const { chooseChatAttachment, keepFile, threadAttachments } = await import('@/lib/files')
   const cw = await db.colorway.findUnique({
@@ -81,7 +86,7 @@ export async function setColourPhoto(threadId: string | null | undefined, input:
   if (!cw || cw.productId !== String(input.productId ?? cw.productId)) return { ok: false, reason: 'No such colour on that product.' }
   const appOnly = cw.variants.filter((v) => !v.shopifyVariantId)
   if (!appOnly.length) return { ok: false, reason: `${cw.product.name} in ${cw.customerName} is on Shopify, so its photo comes from Shopify. Change it there.` }
-  const c = chooseChatAttachment(threadId, await threadAttachments(threadId), typeof input.filename === 'string' ? input.filename : null)
+  const c = supplied ? { file: supplied } : chooseChatAttachment(threadId!, await threadAttachments(threadId!), typeof input.filename === 'string' ? input.filename : null)
   if ('error' in c) return { ok: false, reason: c.error }
   if (!c.file.mediaType.startsWith('image/')) return { ok: false, reason: 'That attachment is not a photo.' }
   const kept = await keepFile({ title: `${cw.product.name} — ${cw.customerName} photo`, filename: c.file.filename, mediaType: c.file.mediaType, base64: c.file.data!, links: [{ kind: 'product', recordId: cw.productId }] })

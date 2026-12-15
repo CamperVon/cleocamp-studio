@@ -221,36 +221,57 @@ person who tapped. Read a write back with `GET /api/v1/writes/{write_id}` or
 `FAILED` (Mouse refused; `result.error` says why), `UNDONE`. The read-back
 carries the audit row too (`audit`: client, reason, source_ref, input).
 
-**The `apply` scope** (14 Dec 2026). A client whose key holds `write` and
-`apply` has the three "waits" operations below applied at once instead, with
+**The `apply` scope** (14 Dec 2026; every operation since 15 Dec). A client
+whose key holds `write` and `apply` has every operation applied at once, with
 every other check unchanged: idempotency key, reason, `expected_version`,
 Mouse's own tool and its refusals (duplicate receipts, more than a PO owes),
 the Shopify write-through, the audit row and undo. The Connector page switches
-it per client ("PO, stock and component changes apply without approval").
-Poke holds it. `list_operations` shows the gate as it is for the caller.
+it per client. `list_operations` shows the gate as it is for the caller.
 
-| Operation | Gate | What it does |
-|---|---|---|
-| `add_note` | applies | A note. Mouse reads it labelled as written by an outside assistant. |
-| `raise_question`, `create_todo` | applies | An open question or a to-do for a person. |
-| `update_todo`, `resolve_item` | applies | Change or close a to-do or question. Needs `expected_version`. |
-| `record_order` | applies | A purchase made for the business: merchant, order number, items, prices, shipping, tax, ship-to, carrier, tracking, delivery estimate. |
-| `update_order_record` | applies | Status, tracking, delivery on a recorded purchase. Needs `expected_version`. |
-| `update_purchase_order` | waits (applies with `apply`) | Dates, status, terms, notes on a PO (the notes print on the vendor's copy). |
-| `log_inventory_event` | waits (applies with `apply`) | A stock movement. Finished goods write through to Shopify; a component with `atVendorId` changes that vendor's stock. Undoable (a correction event). |
-| `update_component` | waits (applies with `apply`) | Price, lead time, vendor or names of a component. |
-| `ask_research_question` | applies | Section 10. |
-| `post_research_report` | applies | Section 10. Needs `expected_version`. |
+**Everything Mouse can do** (Brandon, 15 Dec 2026: "expose everything to
+Poke. Enough partial access."). Every one of Mouse's tools is either a
+look-up (`mouse_lookup`, `POST /api/v1/lookups`) or an operation of the same
+name (`make_change`, `POST /api/v1/writes`): purchase orders (create, edit
+lines, send, close, tick off), products, variants, colours, components, BOMs,
+vendors, stock, wholesale, invoices, stylists, files, calendar, email and the
+rest. `lib/core/mouse-ops.ts` says which is which, which are outward, and how
+each is undone; `tests/agent-ops.test.ts` fails if a new Mouse tool is not in
+it. The full list with every input field is `docs/CAPABILITY-MATRIX.md`,
+generated from the code by `scripts/capability-matrix.ts` (re-run it after
+adding a tool).
 
-`GET /api/v1/operations` (or `list_operations`) gives each one's input
-fields as JSON Schema.
+**Outward operations and `approval`.** An operation that sends (email, a
+vendor's copy of a PO, a line sheet), reaches a customer's Shopify order
+(gift, ship, invoice sent, address), refunds, or deletes for good is outward.
+For a key holding `write`, `apply` and `send` it applies at once only when the
+write carries `approval`:
 
-**What is never an operation:** sending anything (email, invoices, support
-replies), refunds, payments and hard deletes. Those stay a tap in the app,
-exactly as they are for Mouse. A record made by mistake is undone on the
-Agent changes page: a note is retired, an item closed, a purchase record
-hidden, a stock movement reversed by a correction event. History is never
-edited.
+```json
+"approval": { "by": "Brandon", "words": "Send PO 2432 to Lorena", "at": "2026-12-15T10:02:00-08:00" }
+```
+
+`by` must be one active team member (not an outside contact); the words are
+kept with the write in the audit row, and the tool runs as that person, so
+Mouse shows the change as theirs. It records a yes already given in chat; it
+is not a second approval. Without `send` an outward write waits on the Agent
+changes page. `approval` may go on any other write too, for the same
+attribution. Marking a PO `SENT` with `update_purchase_order` is outward, as
+emailed is sent.
+
+**Documents.** `get_document` (or `GET /api/v1/purchase-orders/{n}` and
+`/purchase-orders/{n}/document`) gives a purchase order as the vendor reads
+it: every printed line in print order, terms, notes, deposit and balance, in
+each language it prints in, any second-language wording a bilingual order is
+missing, and the PDF. Kept files: `get_document` kind `file`, or
+`GET /api/v1/files/{id}`. To keep a file or set a colour photo, send its bytes
+in the input (`keep_file`, `set_colour_photo`).
+
+**Still not an operation:** a reply to a customer's support email (Mouse
+cannot send one either; it is a person's tap on the Support page), payments,
+and anything outside Studio Mouse. A record made by mistake is undone on the
+Agent changes page where the operation allows: a note is retired, an item
+closed, a purchase record hidden, a stock movement reversed by a correction
+event, a drafted PO cancelled. History is never edited.
 
 **The audit log.** Every write request, whatever happened to it, is a
 `WriteRequest` row: client, operation, input (file bytes kept as a size and
