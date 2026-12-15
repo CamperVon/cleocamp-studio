@@ -1213,6 +1213,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/core/write.ts`, `lib/core/mcp-tools.ts`, `lib/core/http.ts`, `lib/core/openapi.ts`, `app/(main)/agent-changes/page.tsx`, `tests/agent-ops.test.ts`, `AGENT_ACCESS.md`.
 - **Needs:** email only through the existing send tool. No Shopify.
 
+### A PO read-back no longer reports catalogue lines as missing their second language
+- **Problem:** the agent read-back of a purchase order flagged every catalogue line as "description missing its second language" when the variant kept its code in the style-system SKU rather than the old one, and showed that line's SKU as blank. An agent checking a bilingual PO before sending it was stopped by a warning that was not true.
+- **Change:** the line SKU reads the style-system SKU first, then the old one. Only words someone typed for the order (a free-text line or a custom description) need a second language; a catalogue name prints as it is.
+- **Files:** `lib/core/documents.ts`, `tests/agent-ops.test.ts`.
+- **Needs:** nothing.
+
 ---
 
 ## Setup notes for a new install
