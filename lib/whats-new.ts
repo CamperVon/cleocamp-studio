@@ -550,6 +550,16 @@ export const WHATS_NEW: Update[] = [
     title: 'Invoices for a service',
     text: 'Mouse can now invoice work that is not a product on the site, like a custom tee dye, at the price you give. It takes no stock and nothing ships.',
   },
+  {
+    on: '2026-12-15', path: '/purchase-orders',
+    title: 'Spanish terms and notes print on POs',
+    text: 'Purchase orders: a bilingual order now prints the Spanish payment terms and notes Mouse is given. Before, Mouse accepted them and the document showed them in English only.',
+  },
+  {
+    on: '2026-12-15', path: '/agent-changes',
+    title: 'Poke can do anything Mouse can',
+    text: 'Poke can now do anything Mouse can do, including drafting purchase orders, without leaving Mouse a to-do. Anything that emails, touches a customer\'s order, refunds or deletes still needs Brandon, Cleo or Jane\'s yes, and Poke records whose yes it was. Everything it does is listed on Agent changes, where you can undo it.',
+  },
 ]
 
 /**

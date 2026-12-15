@@ -3069,9 +3069,14 @@ export const TOOLS: Record<string, Tool> = {
           expectedAt,
           deliverTo,
           paymentTerms,
+          // The second-language wording was accepted and dropped until 15 Dec 2026, so a
+          // bilingual order printed its terms and notes in English only. Terms carried
+          // over from the last order bring their translation with them.
+          paymentTermsAlt: i.paymentTerms ? (i.paymentTermsAlt ?? null) : (i.paymentTermsAlt ?? previous?.paymentTermsAlt ?? null),
           depositPercent,
           netDaysAfterDelivery: netDays,
           notes: i.notes ?? null,
+          notesAlt: i.notesAlt ?? null,
           language,
           currency: i.currency ?? (await db.purchaseOrder.findFirst({
             where: { vendorId: i.vendorId }, orderBy: { createdAt: 'desc' }, select: { currency: true },

@@ -34,7 +34,8 @@ function chatLine(detail: unknown): string | null {
 const SCOPE_LABELS: Record<(typeof SCOPES)[number], string> = {
   read: 'Records', contacts: 'Contact details', pii: 'Customers', correspondence: 'Email and texts',
   chats: 'Chat history', system: 'App logs', write: 'Make changes',
-  apply: 'PO, stock and component changes apply without approval',
+  apply: 'Changes apply without approval',
+  send: 'Emails, customer orders and deletes apply when the team approved them in chat',
 }
 
 export default async function Connector() {

@@ -281,17 +281,25 @@ data. That must not happen again.
   version the agent read and is refused if it moved. The gate is APPLY (now)
   or PROPOSE (waits on the Agent changes page, `/agent-changes`, where a
   personal sign-in approves and the tool runs as that person). Anything that
-  could reach a vendor, Shopify or a cost of record is PROPOSE, except that
-  a client holding the `apply` scope has `update_purchase_order`,
-  `log_inventory_event` and `update_component` applied at once (Brandon,
-  14 Dec 2026, for Poke: he gives it the facts or his approval in chat, so a
-  second approval in Mouse was double work). It is a per-client switch on the
-  Connector page, never a rule naming an agent, and only operations marked
-  `appliesWithScope` follow it; every other check still runs. Sending,
-  refunds, payments and hard deletes are never operations. Every request is a
+  could reach a vendor, Shopify or a cost of record is PROPOSE unless the
+  client holds the `apply` scope (Brandon, 14 Dec 2026, for Poke: he gives it
+  the facts or his approval in chat, so a second approval in Mouse was double
+  work). **Since 15 Dec 2026 every Mouse tool is an operation or a look-up**
+  (Brandon: "expose everything to Poke. Enough partial access." Poke must
+  never have to ask Mouse or leave it a to-do because a tool was not exposed).
+  `lib/core/mouse-ops.ts` lists each tool's exposure and undo, and
+  `tests/agent-ops.test.ts` fails on a new Mouse tool left out of it: a new
+  tool needs its line there, and `scripts/capability-matrix.ts` re-run. With
+  `apply` every operation applies at once. OUTWARD ones (email, a PO to a
+  vendor or marked SENT, a customer's Shopify order, refunds, permanent
+  deletes) also need the `send` scope and an `approval` naming one active team
+  member and their words; the tool then runs as that person. That records a
+  yes given in chat; never make it a second approval, and never let an
+  outward write apply without it. Customer support replies stay a person's
+  tap (Mouse cannot send them either). Scopes are per-client switches on the
+  Connector page, never a rule naming an agent. Every request is a
   `WriteRequest` row, the audit log and the queue in one. A note an agent
   writes is labelled to Mouse as an outside assistant's, not a person's word.
-  A new operation needs a test in `tests/agent-writes.test.ts`.
 - **Never invent a price break.** Only state a bulk saving when real tier
   pricing exists in the data. Otherwise suggest asking the vendor.
 - **Never size an order.** Cleo decides quantities. Studio Mouse may comment

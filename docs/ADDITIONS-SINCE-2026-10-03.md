@@ -1200,6 +1200,13 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/po-sent-state.ts`, `lib/mouse/tools.ts` (`send_purchase_order`), `tests/po-sent-state.test.ts`.
 - **Needs:** email.
 
+### Outside agents can do everything the assistant can, through the same layer
+- **Problem:** an outside agent had twelve write operations against the assistant's hundred-odd tools. When it needed one that was missing (drafting a purchase order, say) it had to stop and leave a to-do for a person or ask the assistant, which defeats the point of giving it access.
+- **Change:** every one of the assistant's tools is now a look-up (`mouse_lookup`, `POST /api/v1/lookups`, run with the scopes each needs) or a write operation of the same name (`make_change`, `POST /api/v1/writes`), held to the tool's own checks. `lib/core/mouse-ops.ts` classifies each tool (look-up, operation, outward, how it is undone), and a test fails if a new tool is added without a line there. A client with `write` + `apply` has every operation applied at once. Outward operations (anything that emails, reaches a customer's order, refunds or deletes for good, and marking a PO sent) need a new `send` scope and an `approval` field (`{ by, words, at }`) naming one active team member and their words; the tool then runs as that person, and the approval is kept in the audit row. Files can be kept and colour photos set from bytes in the input, since an agent has no chat attachment. `get_document` / `GET /api/v1/purchase-orders/{n}[/document]` returns a PO as the vendor reads it (lines in print order, terms, notes, deposit and balance, in each language, any second-language wording missing, and the PDF); `GET /api/v1/files/{id}` returns a kept file. Undo of an agent-drafted PO cancels it while still a draft. `scripts/capability-matrix.ts` writes `docs/CAPABILITY-MATRIX.md` from the code.
+- **Bug fixed on the way:** the purchase order tool accepted second-language payment terms and notes and never saved them, so a bilingual order printed those in English only.
+- **Files:** `lib/core/mouse-ops.ts`, `lib/core/write.ts`, `lib/core/lookups.ts`, `lib/core/documents.ts`, `lib/core/mcp-tools.ts`, `lib/core/http.ts`, `lib/core/openapi.ts`, `lib/core/entities.ts`, `lib/mcp/server.ts`, `lib/variant-photos.ts`, `lib/mouse/tools.ts` (`create_purchase_order`), `app/(main)/connector/page.tsx`, `prisma/migrations/20261215060000_send_scope/` (grants `send` to one client; no schema change), `scripts/capability-matrix.ts`, `tests/agent-ops.test.ts`, `AGENT_ACCESS.md`.
+- **Needs:** whatever each operation's tool already needs (Shopify, email). Nothing new.
+
 ---
 
 ## Setup notes for a new install
