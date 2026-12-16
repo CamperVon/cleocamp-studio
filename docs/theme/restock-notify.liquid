@@ -20,6 +20,7 @@
     data-restock-notify
     data-product-id="{{ product.id }}"
     data-variant-id="{{ rn_variant.id }}"
+    data-available='{ {%- for v in product.variants -%}"{{ v.id }}":{{ v.available }}{%- unless forloop.last -%},{%- endunless -%}{%- endfor -%} }'
     {% if rn_hidden %}hidden{% endif %}
   >
     <p class="restock-notify__lede">Sold out in this size. Leave your email and we'll let you know when it's back.</p>
@@ -49,6 +50,7 @@
     .restock-notify__small { font-size: 0.85em; opacity: 0.65; }
     .restock-notify__msg:empty { display: none; }
     .restock-notify__form { display: flex; gap: 8px; flex-wrap: wrap; }
+    .restock-notify__form[hidden] { display: none; }
     .restock-notify__input { flex: 1 1 180px; min-width: 0; padding: 12px 14px; border: 1px solid rgb(var(--color-foreground-rgb, 0 0 0) / 0.3); background: transparent; color: inherit; font: inherit; border-radius: 0; }
     .restock-notify__button { flex: 0 0 auto; }
     .restock-notify__trap { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
@@ -58,21 +60,38 @@
       if (window.__restockNotify) return;
       window.__restockNotify = true;
       var ENDPOINT = 'https://admin.cleocamp.com/api/restock';
-      document.addEventListener('variant:update', function (e) {
-        var d = e.detail || {};
-        var v = d.resource;
-        if (!v || !v.id) return;
-        var productId = d.data && d.data.productId;
+      // Which size is chosen: the add-to-cart form's variant id (the theme
+      // updates it on every pick), else the URL. Availability comes from the
+      // map rendered with the page, so no event detail is relied on.
+      function currentVariant(el) {
+        var section = el.closest('.shopify-section') || document;
+        var input = section.querySelector('form[data-type="add-to-cart-form"] input[name="id"]') || document.querySelector('form[data-type="add-to-cart-form"] input[name="id"]');
+        if (input && input.value) return String(input.value);
+        var fromUrl = new URLSearchParams(location.search).get('variant');
+        return fromUrl || el.dataset.variantId;
+      }
+      function sync() {
         document.querySelectorAll('[data-restock-notify]').forEach(function (el) {
-          if (productId && String(el.dataset.productId) !== String(productId)) return;
-          el.dataset.variantId = v.id;
-          el.hidden = !!v.available;
-          var msg = el.querySelector('.restock-notify__msg');
-          var form = el.querySelector('.restock-notify__form');
-          if (msg) msg.textContent = '';
-          if (form) form.hidden = false;
+          var map = {};
+          try { map = JSON.parse(el.dataset.available || '{}'); } catch (e) {}
+          var id = currentVariant(el);
+          if (!id || !(id in map)) return;
+          if (id !== el.dataset.variantId) {
+            el.dataset.variantId = id;
+            var msg = el.querySelector('.restock-notify__msg');
+            var form = el.querySelector('.restock-notify__form');
+            if (msg) msg.textContent = '';
+            if (form) form.hidden = false;
+          }
+          el.hidden = map[id] === true;
         });
-      });
+      }
+      function later() { setTimeout(sync, 0); setTimeout(sync, 400); setTimeout(sync, 1200); }
+      document.addEventListener('variant:update', later);
+      document.addEventListener('change', later);
+      document.addEventListener('click', later);
+      window.addEventListener('popstate', later);
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', sync); else sync();
       document.addEventListener('submit', function (e) {
         var form = e.target;
         if (!form || !form.classList || !form.classList.contains('restock-notify__form')) return;
