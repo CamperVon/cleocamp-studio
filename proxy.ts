@@ -29,6 +29,9 @@ export async function proxy(req: NextRequest) {
     // Telnyx's webhook: it only stores messages, and checks Telnyx's signature
     // once TELNYX_PUBLIC_KEY is set (app/api/telnyx/route.ts).
     pathname === '/api/telnyx' ||
+    // The shop's "Notify me when it's back" form: stores an email against a
+    // real Shopify size and sends nothing (lib/restock.ts).
+    pathname === '/api/restock' ||
     pathname.startsWith('/api/finances') ||
     pathname === '/say' ||
     pathname === '/api/say' ||

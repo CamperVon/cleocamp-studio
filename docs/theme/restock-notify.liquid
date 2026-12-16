@@ -1,0 +1,101 @@
+{%- comment -%}
+  "Notify me when it's back" on a sold-out size (16 Dec 2026).
+  Copy of snippets/restock-notify.liquid in the live Shopify theme, rendered
+  from blocks/buy-buttons.liquid. It posts to the admin app's /api/restock
+  (lib/restock.ts), which stores the email and sends nothing; a person taps
+  to email everyone waiting once the size is back. Shown whenever the chosen
+  size is sold out, and updated when another size is picked (variant:update).
+  A product tagged "no-notify" never shows it.
+{%- endcomment -%}
+{%- liquid
+  assign rn_variant = product.selected_or_first_available_variant
+  assign rn_hidden = true
+  if rn_variant and rn_variant.available == false
+    assign rn_hidden = false
+  endif
+-%}
+{%- unless product.tags contains 'no-notify' or product.gift_card? -%}
+  <div
+    class="restock-notify"
+    data-restock-notify
+    data-product-id="{{ product.id }}"
+    data-variant-id="{{ rn_variant.id }}"
+    {% if rn_hidden %}hidden{% endif %}
+  >
+    <p class="restock-notify__lede">Sold out in this size. Leave your email and we'll let you know when it's back.</p>
+    <form class="restock-notify__form" novalidate>
+      <label class="visually-hidden" for="RestockEmail-{{ section.id }}">Email</label>
+      <input
+        id="RestockEmail-{{ section.id }}"
+        class="restock-notify__input"
+        type="email"
+        name="email"
+        autocomplete="email"
+        autocapitalize="off"
+        placeholder="Email"
+        required
+      >
+      <input type="text" name="website" tabindex="-1" autocomplete="off" class="restock-notify__trap" aria-hidden="true">
+      <button type="submit" class="button restock-notify__button">Notify me</button>
+    </form>
+    <p class="restock-notify__msg" role="status" aria-live="polite"></p>
+    <p class="restock-notify__small">One email, only about this item.</p>
+  </div>
+{%- endunless -%}
+  <style>
+    .restock-notify { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+    .restock-notify[hidden] { display: none; }
+    .restock-notify__lede, .restock-notify__msg, .restock-notify__small { margin: 0; }
+    .restock-notify__small { font-size: 0.85em; opacity: 0.65; }
+    .restock-notify__msg:empty { display: none; }
+    .restock-notify__form { display: flex; gap: 8px; flex-wrap: wrap; }
+    .restock-notify__input { flex: 1 1 180px; min-width: 0; padding: 12px 14px; border: 1px solid rgb(var(--color-foreground-rgb, 0 0 0) / 0.3); background: transparent; color: inherit; font: inherit; border-radius: 0; }
+    .restock-notify__button { flex: 0 0 auto; }
+    .restock-notify__trap { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+  </style>
+  <script>
+    (function () {
+      if (window.__restockNotify) return;
+      window.__restockNotify = true;
+      var ENDPOINT = 'https://admin.cleocamp.com/api/restock';
+      document.addEventListener('variant:update', function (e) {
+        var d = e.detail || {};
+        var v = d.resource;
+        if (!v || !v.id) return;
+        var productId = d.data && d.data.productId;
+        document.querySelectorAll('[data-restock-notify]').forEach(function (el) {
+          if (productId && String(el.dataset.productId) !== String(productId)) return;
+          el.dataset.variantId = v.id;
+          el.hidden = !!v.available;
+          var msg = el.querySelector('.restock-notify__msg');
+          var form = el.querySelector('.restock-notify__form');
+          if (msg) msg.textContent = '';
+          if (form) form.hidden = false;
+        });
+      });
+      document.addEventListener('submit', function (e) {
+        var form = e.target;
+        if (!form || !form.classList || !form.classList.contains('restock-notify__form')) return;
+        e.preventDefault();
+        var el = form.closest('[data-restock-notify]');
+        var msg = el.querySelector('.restock-notify__msg');
+        var btn = form.querySelector('button');
+        var email = form.elements.email.value.trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { msg.textContent = 'Please enter a valid email address.'; return; }
+        btn.disabled = true;
+        msg.textContent = '';
+        fetch(ENDPOINT, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: email, variantId: el.dataset.variantId, website: form.elements.website.value })
+        })
+          .then(function (r) { return r.json().catch(function () { return { ok: false }; }); })
+          .then(function (j) {
+            if (j && j.ok) { form.hidden = true; msg.textContent = "Thank you. We'll email you when it's back."; }
+            else { msg.textContent = (j && j.error) || 'Sorry, that did not go through. Please try again.'; }
+          })
+          .catch(function () { msg.textContent = 'Sorry, that did not go through. Please try again.'; })
+          .then(function () { btn.disabled = false; });
+      });
+    })();
+  </script>

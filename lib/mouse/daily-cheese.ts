@@ -476,6 +476,27 @@ export async function buildDailyCheeseItems(): Promise<Item[]> {
       href: `${APP}/support`,
     })
   }
+
+  // Shoppers who asked to hear when a sold-out size came back, now that
+  // Shopify has it again (16 Dec 2026). Emailing them is a tap on Support.
+  try {
+    const { waitingList } = await import('@/lib/restock')
+    const { groups } = await waitingList()
+    for (const g of groups.filter((x) => (x.stock ?? 0) > 0)) {
+      const n = g.people.length
+      const what = `${g.productTitle}${g.variantTitle && g.variantTitle !== 'Default Title' ? ` ${g.variantTitle}` : ''}`
+      out.push({
+        on: today, tag: 'SUPPORT', kind: 'support',
+        sentence: `${what} is back in stock and ${n} ${n === 1 ? 'shopper is' : 'shoppers are'} waiting to hear. Email them from the Support page.`,
+        title: `Tell ${n} ${n === 1 ? 'shopper' : 'shoppers'} ${what} is back`,
+        note: `${n === 1 ? 'They' : `All ${n}`} asked to be told on the product page.`,
+        brief: `${what} back for ${n} waiting`,
+        href: `${APP}/support`,
+      })
+    }
+  } catch (e) {
+    console.error('daily cheese: restock list failed', e)
+  }
   return out
 }
 

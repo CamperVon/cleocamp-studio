@@ -3,6 +3,7 @@ import { Card, Empty, Page } from '@/app/ui/primitives'
 import { SupportCase, type CaseView } from '@/app/ui/support-case'
 import { ReturnIntake } from '@/app/ui/return-intake'
 import { OrderLookup } from '@/app/ui/order-lookup'
+import { RestockCard } from '@/app/ui/restock-card'
 import { CATEGORY_LABEL, type Category } from '@/lib/support/core'
 
 export const dynamic = 'force-dynamic'
@@ -92,6 +93,7 @@ export default async function Support() {
           </ul>
         </Card>
       ) : null}
+      <RestockCard />
       {groups.map((g) =>
         g.items.length || g.empty ? (
           <Card key={g.title} title={`${g.title}${g.items.length ? ` (${g.items.length})` : ''}`}>

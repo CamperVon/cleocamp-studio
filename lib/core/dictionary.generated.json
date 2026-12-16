@@ -8368,6 +8368,119 @@
      "doc": "Goes up by one on every real change (kept by a database trigger)."
     }
    ]
+  },
+  {
+   "name": "RestockRequest",
+   "doc": "\"Notify me when it's back\" on a sold-out size (Brandon, 16 Dec 2026, built without an outside app). A shopper leaves an email on the product page (POST /api/restock, public); a person taps to email everyone waiting once the size is back in stock (lib/restock.ts). Nothing is sent at signup, so the form cannot be used to mail someone else.",
+   "idField": "id",
+   "fields": [
+    {
+     "name": "id",
+     "type": "String",
+     "kind": "scalar",
+     "optional": false,
+     "list": false,
+     "id": true,
+     "hasDefault": true
+    },
+    {
+     "name": "email",
+     "type": "String",
+     "kind": "scalar",
+     "optional": false,
+     "list": false,
+     "doc": "Lower-cased, as the shopper typed it."
+    },
+    {
+     "name": "shopifyVariantId",
+     "type": "String",
+     "kind": "scalar",
+     "optional": false,
+     "list": false,
+     "doc": "Numeric Shopify variant id."
+    },
+    {
+     "name": "shopifyProductId",
+     "type": "String",
+     "kind": "scalar",
+     "optional": false,
+     "list": false
+    },
+    {
+     "name": "productTitle",
+     "type": "String",
+     "kind": "scalar",
+     "optional": false,
+     "list": false,
+     "doc": "\"Shadow Sweater\", as Shopify had it at signup."
+    },
+    {
+     "name": "variantTitle",
+     "type": "String",
+     "kind": "scalar",
+     "optional": false,
+     "list": false,
+     "doc": "\"Black / S/M\"."
+    },
+    {
+     "name": "productUrl",
+     "type": "String",
+     "kind": "scalar",
+     "optional": true,
+     "list": false,
+     "doc": "The product page, for the email's link."
+    },
+    {
+     "name": "createdAt",
+     "type": "DateTime",
+     "kind": "scalar",
+     "optional": false,
+     "list": false,
+     "hasDefault": true
+    },
+    {
+     "name": "notifiedAt",
+     "type": "DateTime",
+     "kind": "scalar",
+     "optional": true,
+     "list": false,
+     "doc": "Set when the back-in-stock email went; a new signup after that clears it."
+    },
+    {
+     "name": "notifiedById",
+     "type": "String",
+     "kind": "scalar",
+     "optional": true,
+     "list": false,
+     "doc": "The Person who tapped send."
+    },
+    {
+     "name": "cancelledAt",
+     "type": "DateTime",
+     "kind": "scalar",
+     "optional": true,
+     "list": false,
+     "doc": "Set when a person removed it from the list. Nothing is hard-deleted."
+    },
+    {
+     "name": "updatedAt",
+     "type": "DateTime",
+     "kind": "scalar",
+     "optional": false,
+     "list": false,
+     "hasDefault": true,
+     "doc": "When this row last changed (kept by a database trigger)."
+    },
+    {
+     "name": "version",
+     "type": "Int",
+     "kind": "scalar",
+     "optional": false,
+     "list": false,
+     "hasDefault": true,
+     "doc": "Goes up by one on every real change (kept by a database trigger)."
+    }
+   ]
   }
  ],
  "enums": [

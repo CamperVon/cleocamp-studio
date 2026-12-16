@@ -112,6 +112,7 @@ export const ENTITY_RULES: Record<string, EntityRule> = {
   ChangeLog: { scope: 'system', system: 'studio-mouse' },
   WriteRequest: { scope: 'system', system: 'studio-mouse' },
   OrderRecord: R(),
+  RestockRequest: { scope: 'pii', system: 'shopify' },
 }
 
 export const DICTIONARY = dictionary as Dictionary

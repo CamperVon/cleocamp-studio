@@ -1213,6 +1213,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/core/write.ts`, `lib/core/mcp-tools.ts`, `lib/core/http.ts`, `lib/core/openapi.ts`, `app/(main)/agent-changes/page.tsx`, `tests/agent-ops.test.ts`, `AGENT_ACCESS.md`.
 - **Needs:** email only through the existing send tool. No Shopify.
 
+### "Notify me when it's back" on sold-out sizes, without an outside app
+- **Problem:** a shopper who finds their size sold out leaves, and nobody knows they wanted it. Back-in-stock apps solve it but put customer emails and sending in a third party's hands.
+- **Change:** a small theme snippet shows an email box when the chosen size is sold out and posts it to a public, CORS-limited `POST /api/restock`. That route only stores the email against a real, active Shopify variant (read from Shopify), with a honeypot field, a per-email cap and a store-wide hourly cap; it sends nothing, so the form cannot be used to mail anyone. A card on Support lists who is waiting per size with Shopify's live count; once a size is back, a person taps "Email them" and each waiting shopper gets one fixed-text email (rows are claimed before sending, so a double tap sends once; a failed send goes back on the list). The morning digest lists sizes that are back with people waiting.
+- **Files:** `lib/restock.ts`, `app/api/restock/route.ts`, `proxy.ts` (public path), `app/ui/restock-card.tsx`, `app/ui/restock-list.tsx`, `app/(main)/support/restock-actions.ts`, `app/(main)/support/page.tsx`, `lib/mouse/daily-cheese.ts`, `lib/core/entities.ts`, `prisma/schema.prisma` + `prisma/migrations/20261216180000_restock_requests/`, `docs/theme/restock-notify.liquid` (the theme snippet; set its `ENDPOINT` and the allowed origins in `RESTOCK_ORIGINS`), `tests/restock.test.ts`.
+- **Needs:** Shopify (variant check and live stock) and email.
+
 ---
 
 ## Setup notes for a new install

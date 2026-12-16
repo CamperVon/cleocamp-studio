@@ -2596,3 +2596,38 @@ model OrderRecord {
   @@unique([merchant, orderNumber])
   @@index([orderedAt])
 }
+
+/// "Notify me when it's back" on a sold-out size (Brandon, 16 Dec 2026,
+/// built without an outside app). A shopper leaves an email on the product
+/// page (POST /api/restock, public); a person taps to email everyone waiting
+/// once the size is back in stock (lib/restock.ts). Nothing is sent at signup,
+/// so the form cannot be used to mail someone else.
+model RestockRequest {
+  id               String    @id @default(cuid())
+  /// Lower-cased, as the shopper typed it.
+  email            String
+  /// Numeric Shopify variant id.
+  shopifyVariantId String
+  shopifyProductId String
+  /// "Shadow Sweater", as Shopify had it at signup.
+  productTitle     String
+  /// "Black / S/M".
+  variantTitle     String
+  /// The product page, for the email's link.
+  productUrl       String?
+  createdAt        DateTime  @default(now())
+  /// Set when the back-in-stock email went; a new signup after that clears it.
+  notifiedAt       DateTime?
+  /// The Person who tapped send.
+  notifiedById     String?
+  /// Set when a person removed it from the list. Nothing is hard-deleted.
+  cancelledAt      DateTime?
+
+  /// When this row last changed (kept by a database trigger).
+  updatedAt DateTime @default(now()) @updatedAt
+  /// Goes up by one on every real change (kept by a database trigger).
+  version   Int      @default(1)
+
+  @@unique([email, shopifyVariantId])
+  @@index([shopifyVariantId, notifiedAt])
+}
