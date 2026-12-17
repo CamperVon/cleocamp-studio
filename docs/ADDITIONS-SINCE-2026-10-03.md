@@ -1219,6 +1219,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/restock.ts`, `app/api/restock/route.ts`, `proxy.ts` (public path), `app/ui/restock-card.tsx`, `app/ui/restock-list.tsx`, `app/(main)/support/restock-actions.ts`, `app/(main)/support/page.tsx`, `lib/mouse/daily-cheese.ts`, `lib/core/entities.ts`, `prisma/schema.prisma` + `prisma/migrations/20261216180000_restock_requests/`, `docs/theme/restock-notify.liquid` (the theme snippet; set its `ENDPOINT` and the allowed origins in `RESTOCK_ORIGINS`), `tests/restock.test.ts`.
 - **Needs:** Shopify (variant check and live stock) and email.
 
+### Linking a store listing names the counts it replaced
+- **Problem:** linking an existing product to its Shopify listing takes Shopify's stock counts, as it should (the store is the master). But when a person had counted that product in the app minutes before, their count was replaced without a word, and nobody knew to check which was right.
+- **Change:** when a variant that already had a count in the app is linked and Shopify's number differs, the import still takes Shopify's, and returns `countsReplaced` with each one: the app's number, Shopify's, and who logged the app's last entry and when. `replacedCountsSay` turns that into words that tell the assistant to name each one and ask which is right, and to log the person's count again (which writes it to the store) only on their say.
+- **Files:** `lib/count-replaced.ts`, `lib/shopify-import.ts` (`importShopifyProduct`), `lib/mouse/tools.ts` (`import_from_shopify`), `tests/count-replaced.test.ts`.
+- **Needs:** Shopify.
+
 ---
 
 ## Setup notes for a new install

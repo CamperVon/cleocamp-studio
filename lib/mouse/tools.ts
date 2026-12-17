@@ -4229,12 +4229,15 @@ export const TOOLS: Record<string, Tool> = {
         asNew: i.asNew === true, actorId: currentActor(),
       })
       if (!r.imported) return r
+      const { replacedCountsSay } = await import('@/lib/count-replaced')
+      const replaced = (r as { countsReplaced?: import('@/lib/count-replaced').ReplacedCount[] }).countsReplaced
+      const replacedSay = replaced ? replacedCountsSay(replaced) : null
       return {
         ...r,
         tellTheUser:
           `Say ${r.product} is in: what was added or linked, and Shopify's counts. It can be invoiced now, and ` +
           'it joins the line sheet by itself if it is for sale. Wholesale price is not on Shopify: ask for it if ' +
-          'it will be sold wholesale.',
+          'it will be sold wholesale.' + (replacedSay ? ` ${replacedSay}` : ''),
       }
     },
   },
