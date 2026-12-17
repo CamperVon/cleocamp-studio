@@ -5549,6 +5549,49 @@ export const TOOLS: Record<string, Tool> = {
     },
   },
 
+  refund_shipping: {
+    def: {
+      name: 'refund_shipping',
+      description:
+        'Refund just the shipping on a web order that is already paid (the customer keeps the goods). ' +
+        'Shopify works out the amount, shipping tax included; never work it out yourself. Leave ' +
+        'confirmed out first: it shows the amount and changes nothing. confirmed: true, with the ' +
+        'amount that check showed, only once a person has seen it and said yes. The customer is ' +
+        'not emailed; say so, and offer to note it on their support case if they want her told.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          orderName: str('The Shopify order number, e.g. "3743"'),
+          amount: { type: 'number' as const, description: 'With confirmed: the dollar amount the check showed.' },
+          confirmed: { type: 'boolean' as const, description: 'Leave out to check. true only after a person has seen the amount and said yes.' },
+        },
+        required: ['orderName'],
+      },
+    },
+    run: async (i) => {
+      const rs = await import('@/lib/refund-shipping')
+      const orderName = String(i.orderName ?? '')
+      const o = await rs.shippingRefundOrder(orderName)
+      if (!o) return { done: false, reason: `No Shopify order #${orderName.replace(/^#/, '')}. Ask for the number again.` }
+      if (o.blocked) return { done: false, reason: o.blocked }
+      if (i.confirmed !== true || typeof i.amount !== 'number') {
+        return {
+          done: false, check: true, order: o.name, refund: `$${o.amount.toFixed(2)} (the shipping, as Shopify works it out)`,
+          tellTheUser: `Say ${o.name} would get $${o.amount.toFixed(2)} back for shipping, to the card that paid, and wait for a yes. Nothing has happened yet.`,
+        }
+      }
+      try {
+        await rs.refundShipping(orderName, i.amount, 'Shipping refunded from Studio Mouse.')
+      } catch (e) {
+        return { done: false, reason: `Shopify refused the refund: ${e instanceof Error ? e.message.slice(0, 200) : String(e)}` }
+      }
+      return {
+        done: true, order: o.name, refunded: `$${o.amount.toFixed(2)}`,
+        tellTheUser: `Say $${o.amount.toFixed(2)} shipping was refunded on ${o.name}, and that the customer was not emailed.`,
+      }
+    },
+  },
+
   send_wholesale_draft: {
     def: {
       name: 'send_wholesale_draft',

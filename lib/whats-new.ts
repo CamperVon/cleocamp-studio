@@ -575,6 +575,11 @@ export const WHATS_NEW: Update[] = [
     title: '"Notify me" on sold-out sizes',
     text: 'Sold-out sizes on the website now show "Notify me when it\'s back" with an email box. Everyone waiting shows on the Support page under "Waiting for a restock". When Shopify has the size again, it says "back in stock" there with an "Email them" button, and the Daily Cheese reminds you. Nobody gets an email until someone taps it.',
   },
+  {
+    on: '2026-12-17',
+    title: 'Mouse can refund just the shipping',
+    text: 'Ask Mouse in chat to refund the shipping on a paid order (for example "refund the shipping on 3743"). She shows the amount Shopify works out and waits for your yes; the customer keeps everything and is not emailed.',
+  },
 ]
 
 /**

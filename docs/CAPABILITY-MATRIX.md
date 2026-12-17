@@ -1,8 +1,8 @@
 # Studio Mouse: capability matrix for agents
 
-Generated from the code by `scripts/capability-matrix.ts` on 2026-12-15. Every capability Studio Mouse has, and how any agent client with a key reaches it. Nothing here names an agent: a client with the same scopes gets the same capabilities.
+Generated from the code by `scripts/capability-matrix.ts` on 2026-12-17. Every capability Studio Mouse has, and how any agent client with a key reaches it. Nothing here names an agent: a client with the same scopes gets the same capabilities.
 
-**Coverage:** Mouse has 107 tools. 89 are write operations, 18 are look-ups, 0 are held back. A test (`tests/agent-ops.test.ts`) fails if a new Mouse tool is added without being exposed here or given a written reason.
+**Coverage:** Mouse has 108 tools. 90 are write operations, 18 are look-ups, 0 are held back. A test (`tests/agent-ops.test.ts`) fails if a new Mouse tool is added without being exposed here or given a written reason.
 
 ## How to call
 
@@ -80,6 +80,7 @@ Output for every operation: `{ write_id, operation, status, gate, message, resul
 | `record_stylist_request` | Record something a stylist asked for that we could not send (not in stock, not made yet). | applies | — | database only | `stylistId` string, `stylistName*` string, `what*` string, `productVariantId` string, `qty` number, `neededBy` string, `notes` string | No automatic undo: update_stylist_request. |
 | `refresh_corner` | Rewrite Mouse's Corner — the note at the top of the Home screen — from how things stand right now. | applies | — | database only |  | No automatic undo: Corner is rewritten from the records each time; nothing to reverse. |
 | `refund_friends_family` | Give Friends and Family (20%) on a web order that is already paid, by refunding 20% of the goods and their tax (not shipping) to the card, and emailing the customer a fixed note saying so. | applies with approval | confirmed: true | Shopify, email | `orderName*` string, `confirmed` boolean | No automatic undo: a refund cannot be taken back. |
+| `refund_shipping` | Refund just the shipping on a web order that is already paid (the customer keeps the goods). | applies with approval | confirmed: true | Shopify | `orderName*` string, `amount` number, `confirmed` boolean | No automatic undo: a refund cannot be taken back. |
 | `remove_contact` | Take someone off Friends of the Brand or the Cleo Crew (hidden, not deleted), or put them back with restore: true. | applies | — | database only | `contactId*` string, `restore` boolean | No automatic undo: run it again with restore: true. |
 | `remove_unused_variants` | Remove sizes or colours of a product that were made in the app and never used, when a person says they should not exist (Brandon, 30 Nov 2026: the Tutu became one size and its L/XL variants had to be "cleared out"). | applies | — | Shopify | `variantIds*` array | No automatic undo: create_product_variants again. |
 | `rename_variant_sizes` | Change what a product's sizes are called — "0" to "XS" and so on — across every colourway at once. | applies | — | Shopify | `productId*` string, `renames*` [{from*, to*}] | No automatic undo: rename them back. |
@@ -172,7 +173,7 @@ Every field of every table below is readable with the scope shown; contact field
 | `contacts` | Contact, Stylist |
 | `correspondence` | InboundEmail, SentEmail, TelnyxMessage |
 | **none** (never readable) | ApiKey, McpGrant, QuickBooksConnection |
-| `pii` | Customer, CustomerNotice, SupportCase, SupportMessage |
+| `pii` | Customer, CustomerNotice, RestockRequest, SupportCase, SupportMessage |
 | `read` | ActionItem, Alert, BomLine, CalendarEvent, Colorway, Component, ComponentLocationStock, DailyBrief, DocumentDefaults, DriveRecent, FileLink, FinancialSnapshot, ForecastResult, InventoryEvent, KitPart, LineSheetMeta, LineSheetRow, Location, Note, NotificationSettings, OrderRecord, Pattern, PendingReceipt, Person, Product, ProductVariant, ProductionRun, ProductionRunCost, ProductionRunLine, PurchaseOrder, PurchaseOrderLine, ResearchQuestion, ResearchTask, RetiredStyleNumber, SalesSnapshot, StoredFile, StoredFileLink, Style, StyleCode, StylistPull, StylistPullLine, StylistRequest, StylistStockEvent, Vendor, WholesaleAccount, WholesaleShipment, WholesaleShipmentLine |
 | `system` | ApiClient, ChangeLog, DigestSend, McpCall, McpClient, ModelUsage, MouseIssue, ShadowRun, ShopifySyncStatus, StorageCleanup, WriteRequest |
 
@@ -190,7 +191,8 @@ Every field of every table below is readable with the scope shown; contact field
 - `get_research_task`: One research task: the brief, its files (fetch each url with GET and your key as "Authorization: Bearer"), what we pay now by componentId, the questions so far with their answers, the report as stored, and the task's version.
 - `list_operations`: The operations make_change takes (what each does, whether it applies now or waits for a person, how it is undone, its input fields), and the look-ups mouse_lookup takes.
 - `make_change`: Do anything Studio Mouse can do that changes something, through the same tools Mouse itself uses, with the same checks: every one of Mouse's tools is an operation of the same name.
-- `check_change`: Read back one of your make_change calls by its write_id: applied, waiting for approval, rejected, stale, failed or undone.
+- `check_change`: Read back one of your make_change calls by its write_id: applied, waiting for approval, rejected, stale, failed, undone or withdrawn.
+- `withdraw_change`: Take back one of your own make_change calls that is still waiting for a person (PROPOSED), for example a send you proposed by mistake.
 - `mouse_lookup`: Run one of Mouse's own look-ups, the same code a chat turn runs, so the answer is the one Mouse would give: open_record, query_status, check_sent_mail, search_chat, find_in_shopify, find_customer, find_contacts, reorder_math, shopify_analyt
 - `get_document`: A purchase order as the vendor receives it: what prints, in each language it prints in (line by line, terms, notes, deposit and balance), any wording a bilingual order is missing in its second language, and with pdf: true the PDF itself (ba
 
@@ -203,4 +205,4 @@ Every field of every table below is readable with the scope shown; contact field
 - **A PO's balance as paid.** Mouse has no such field: the deposit is recorded (`update_purchase_order` `depositPaidAt`), the balance is the PO total less the deposit (`get_document` gives both), and a balance payment is recorded as a note on the PO (`add_note`).
 - **Keys, sign-in grants, the QuickBooks connection row.** Credentials, never readable on any scope.
 
-Tools by Mouse's own kind: read-lane 13, look-up, Opus 5, answers, Opus 5, changes 84.
+Tools by Mouse's own kind: read-lane 13, look-up, Opus 5, answers, Opus 5, changes 85.
