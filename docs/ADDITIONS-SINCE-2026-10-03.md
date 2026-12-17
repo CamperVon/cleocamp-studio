@@ -1219,6 +1219,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/restock.ts`, `app/api/restock/route.ts`, `proxy.ts` (public path), `app/ui/restock-card.tsx`, `app/ui/restock-list.tsx`, `app/(main)/support/restock-actions.ts`, `app/(main)/support/page.tsx`, `lib/mouse/daily-cheese.ts`, `lib/core/entities.ts`, `prisma/schema.prisma` + `prisma/migrations/20261216180000_restock_requests/`, `docs/theme/restock-notify.liquid` (the theme snippet; set its `ENDPOINT` and the allowed origins in `RESTOCK_ORIGINS`), `tests/restock.test.ts`.
 - **Needs:** Shopify (variant check and live stock) and email.
 
+### Refund only the shipping on a paid order
+- **Problem:** a team member asked the assistant to refund the shipping on a paid web order, and no tool could: the discount refund leaves shipping out on purpose and the support refunds are for returns, so it went to a to-do for someone to do in Shopify admin.
+- **Change:** new `refund_shipping` tool. Shopify's own suggested refund (`refundShipping: true`, no items) sets the amount, shipping tax included; the assistant never computes it. A check run shows the amount and changes nothing; `confirmed: true` must carry the amount the check showed, and the refund is refused if Shopify's figure has moved. Idempotency key per order, so a second yes cannot pay twice. No restock and no customer email. Refused for cancelled, unpaid, free-shipping, already-refunded and split-payment orders. Not allowed from email (`NOT_FROM_EMAIL`); outward for agents.
+- **Files:** `lib/refund-shipping.ts`, `lib/mouse/tools.ts`, `lib/mouse/prompt.ts`, `lib/mouse/team-mail.ts`, `lib/mouse/tool-kinds.ts`, `lib/core/mouse-ops.ts`, `docs/CAPABILITY-MATRIX.md`, `tests/refund-shipping.test.ts`.
+- **Needs:** Shopify (refund write). No email.
+
 ---
 
 ## Setup notes for a new install
