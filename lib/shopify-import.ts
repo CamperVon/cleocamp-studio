@@ -189,6 +189,7 @@ export async function importShopifyProduct(
   const colourIds = new Map(product.colorways.map((c) => [c.customerName.toLowerCase(), c.id]))
   const unlinked = product.variants.filter((v) => !v.shopifyVariantId)
   const created: string[] = [], linked: string[] = [], alreadyIn: string[] = [], counts: string[] = []
+  const replaced: import('@/lib/count-replaced').ReplacedCount[] = []
 
   for (const v of p.variants.nodes) {
     const sid = numericId(v.id)
@@ -229,6 +230,14 @@ export async function importShopifyProduct(
     if (v.inventoryQuantity != null) {
       const sum = await db.inventoryEvent.aggregate({ where: { productVariantId: variantId }, _sum: { deltaQty: true } })
       const drift = v.inventoryQuantity - Number(sum._sum.deltaQty ?? 0)
+      // A variant the app already counted: say what Shopify's count replaced, and whose it was.
+      if (match && drift !== 0) {
+        const last = await db.inventoryEvent.findFirst({
+          where: { productVariantId: variantId }, orderBy: { createdAt: 'desc' },
+          select: { createdAt: true, createdBy: { select: { name: true } } },
+        })
+        if (last) replaced.push({ label, app: Number(sum._sum.deltaQty ?? 0), shopify: v.inventoryQuantity, by: last.createdBy?.name ?? null, at: last.createdAt })
+      }
       await db.$transaction([
         ...(drift !== 0 ? [db.inventoryEvent.create({
           data: {
@@ -246,5 +255,5 @@ export async function importShopifyProduct(
   // confirmed (lib/style-admin.ts); what is missing is said, not guessed.
   const { assignSkus } = await import('@/lib/style-admin')
   const skus = created.length ? await assignSkus(product.id) : null
-  return { imported: true, productId: product.id, product: product.name, created, linked, alreadyIn, counts, ...(skus?.ok ? { skus } : {}) }
+  return { imported: true, productId: product.id, product: product.name, created, linked, alreadyIn, counts, ...(replaced.length ? { countsReplaced: replaced } : {}), ...(skus?.ok ? { skus } : {}) }
 }

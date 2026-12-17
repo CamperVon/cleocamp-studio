@@ -1225,6 +1225,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/refund-shipping.ts`, `lib/mouse/tools.ts`, `lib/mouse/prompt.ts`, `lib/mouse/team-mail.ts`, `lib/mouse/tool-kinds.ts`, `lib/core/mouse-ops.ts`, `docs/CAPABILITY-MATRIX.md`, `tests/refund-shipping.test.ts`.
 - **Needs:** Shopify (refund write). No email.
 
+### Linking a store listing names the counts it replaced
+- **Problem:** linking an existing product to its Shopify listing takes Shopify's stock counts, as it should (the store is the master). But when a person had counted that product in the app minutes before, their count was replaced without a word, and nobody knew to check which was right.
+- **Change:** when a variant that already had a count in the app is linked and Shopify's number differs, the import still takes Shopify's, and returns `countsReplaced` with each one: the app's number, Shopify's, and who logged the app's last entry and when. `replacedCountsSay` turns that into words that tell the assistant to name each one and ask which is right, and to log the person's count again (which writes it to the store) only on their say.
+- **Files:** `lib/count-replaced.ts`, `lib/shopify-import.ts` (`importShopifyProduct`), `lib/mouse/tools.ts` (`import_from_shopify`), `tests/count-replaced.test.ts`.
+- **Needs:** Shopify.
+
 ---
 
 ## Setup notes for a new install
