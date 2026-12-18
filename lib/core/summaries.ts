@@ -255,33 +255,6 @@ export const SUMMARIES: Record<string, Summary> = {
       })
     },
   },
-
-  cash_inputs: {
-    description:
-      'The inputs to a cash and runway view: the latest QuickBooks figures the nightly routine recorded (cash, receivables, payables, revenue ' +
-      'and expenses month and year to date), the value still owed on open POs, and wholesale shipments not yet marked paid.',
-    params: {},
-    run: async (tx) => {
-      const [fin, pos, unpaid] = await Promise.all([
-        tx.financialSnapshot.findFirst({ orderBy: { forDate: 'desc' } }),
-        tx.purchaseOrder.findMany({ where: { status: { in: [...OPEN_PO] } }, select: { currency: true, depositPercent: true, depositPaidAt: true, lines: { select: { qtyOrdered: true, qtyReceived: true, unitCostCents: true } } } }),
-        tx.wholesaleShipment.findMany({ where: { paid: false }, select: { id: true, invoiceName: true, sentAt: true, account: { select: { name: true } } } }),
-      ])
-      const owed = new Map<string, number>()
-      for (const po of pos) {
-        const v = po.lines.reduce((n, l) => n + (l.unitCostCents == null ? 0 : Math.max(0, Number(l.qtyOrdered) - Number(l.qtyReceived)) * l.unitCostCents), 0)
-        owed.set(po.currency, (owed.get(po.currency) ?? 0) + Math.round(v))
-      }
-      return {
-        quickbooks: fin ? {
-          for_date: day(fin.forDate), cash_cents: fin.cashCents, receivables_cents: fin.arCents, payables_cents: fin.apCents,
-          revenue_mtd_cents: fin.revenueMtdCents, revenue_ytd_cents: fin.revenueYtdCents, expenses_mtd_cents: fin.expensesMtdCents,
-        } : null,
-        open_po_owed_cents: Object.fromEntries(owed),
-        unpaid_wholesale: unpaid.map((s) => ({ shipment_id: s.id, account: s.account.name, invoice: s.invoiceName, sent: day(s.sentAt) })),
-      }
-    },
-  },
 }
 
 export async function runSummary(tx: Tx, name: string, params: URLSearchParams, reader: Reader, ctx: SummaryContext = {}) {

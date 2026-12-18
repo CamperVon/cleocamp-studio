@@ -46,7 +46,7 @@ test('the tail list names real catalogue sections, none of them stable, and keep
   }
   assert.deepEqual([...TAIL_SECTIONS], [
     'Your own forecasts, from the last nightly run', 'Alerts you have raised, still open', 'Calendar, from today onward',
-    'Money, as last recorded', 'Scheduled emails', 'Open questions and todos', 'Customer support (support@cleocamp.com)',
+    'Scheduled emails', 'Open questions and todos', 'Customer support (support@cleocamp.com)',
   ])
   const p = splitCatalog(catalog(), { tail: true })
   assert.ok(p.live.startsWith('## Today\n'))

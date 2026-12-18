@@ -107,13 +107,13 @@ const loaded = () => ({
   runs: [], events: [], forecasts: [],
   support: [{ urgency: 'NOW', _count: 1 }, { urgency: 'TODAY', _count: 3 }],
   notes: 198, recentNotes: [{ id: 'n1' }],
-  sync: null, lastSale: { _max: { date: null } }, finances: { forDate: new Date('2026-10-14'), cashCents: 100000, apCents: 5000 },
+  sync: null, lastSale: { _max: { date: null } },
   wholesaleUnpaid: 2, muse: 0, soon: new Date('2026-10-18'),
 })
 const textOf = (a: TransientAccess) => transientSections(loaded() as never, a, null, new Date('2026-10-16T16:30:00Z')).map((s) => [s.heading, ...s.lines].join('\n')).join('\n')
 
 test('access is decided before rendering: support is counts only, practice, pause and the read lane are said', () => {
-  assert.deepEqual(transientSelection(access()), { supportCounts: true, supportText: false, money: true, writeHints: true })
+  assert.deepEqual(transientSelection(access()), { supportCounts: true, supportText: false, writeHints: true })
   assert.equal(transientSelection(access({ lane: 'read' })).writeHints, false)
   const t = textOf(access())
   assert.ok(t.includes('4 open cases, 1 pressing') && t.includes('You cannot read or answer them'))

@@ -29,7 +29,7 @@ export function poUnitTotals(lines: Array<{ qtyOrdered: unknown; unit: string }>
 /**
  * A purchase order line names either a component or a finished-goods variant
  * — see the comment on PurchaseOrderLine in schema.prisma. Every place that
- * summarises a line (the finances list, in-flight rows, the home page, the
+ * summarises a line (in-flight rows, the home page, the
  * nightly digest) needs to handle both, so it lives here once rather than
  * six times slightly differently.
  */

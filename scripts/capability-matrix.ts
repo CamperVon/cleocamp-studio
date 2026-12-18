@@ -138,9 +138,9 @@ async function main() {
   p('- **Sending a reply to a customer\'s support email.** Mouse has no tool for it either. Customer mail is the least trusted input there is (CLAUDE.md §4): a reply goes only when Brandon, Cleo or Jane taps Send on the Support page, and the tap is what applies a cancel or refund. Support cases, their drafted replies and their status are readable (`SupportCase`, `pii` scope).')
   p('- **Raw SQL, a database connection string, or a direct table write.** By design (Brandon, 13 Dec 2026): every agent reads and writes through this one service layer, so every check Mouse makes holds.')
   p('- **`tell_mouse` and `tell_claude_code`.** They exist for a person\'s own Claude chat. An agent with a key does what they do directly: anything Mouse can do is an operation, and a bug goes in with `note_problem`.')
-  p('- **QuickBooks invoices and payments.** Mouse cannot see them either (Brandon, 6 Nov 2026: no direct QuickBooks connection). P&L figures Mouse records are readable (`FinancialSnapshot`); `record_financials` records new ones.')
+  p('- **QuickBooks, P&L figures and bank balances.** Removed from the app (Brandon, 18 Dec 2026): Mouse neither sees nor records them. The old figures (`FinancialSnapshot`) are kept but never readable on any scope.')
   p('- **A PO\'s balance as paid.** Mouse has no such field: the deposit is recorded (`update_purchase_order` `depositPaidAt`), the balance is the PO total less the deposit (`get_document` gives both), and a balance payment is recorded as a note on the PO (`add_note`).')
-  p('- **Keys, sign-in grants, the QuickBooks connection row.** Credentials, never readable on any scope.')
+  p('- **Keys, sign-in grants, the old QuickBooks connection row.** Credentials, never readable on any scope.')
   p()
   p(`Tools by Mouse's own kind: ${Object.entries(Object.values(TOOL_KINDS).reduce<Record<string, number>>((a, k) => ({ ...a, [k]: (a[k] ?? 0) + 1 }), {})).map(([k, n]) => `${k} ${n}`).join(', ')}.`)
 

@@ -1,5 +1,11 @@
 # Stopping the nightly Routine's permission prompts
 
+> **Retired, 18 Dec 2026.** The nightly QuickBooks Routine is off and
+> QuickBooks was removed from the app (Brandon). The QuickBooks allow entries
+> below, and `Bash(npx tsx scripts/record-quickbooks.ts:*)` in
+> `.claude/settings.json`, are no longer needed; the script is gone. The
+> Resend guard still stands on its own for any session that sends mail.
+
 The nightly QuickBooks Routine fires into a brand-new container. It carries no
 memory of last night's approvals, so it stops and asks for every tool it touches
 — five prompts, and until someone taps them the figures never get mailed.

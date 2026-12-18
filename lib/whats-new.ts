@@ -580,6 +580,11 @@ export const WHATS_NEW: Update[] = [
     title: 'Mouse can refund just the shipping',
     text: 'Ask Mouse in chat to refund the shipping on a paid order (for example "refund the shipping on 3743"). She shows the amount Shopify works out and waits for your yes; the customer keeps everything and is not emailed.',
   },
+  {
+    on: '2026-12-18', path: '/',
+    title: 'Finances page and QuickBooks removed',
+    text: 'The Finances page and the nightly QuickBooks figures are gone, and Mouse no longer tracks revenue or bank balances. For money questions, ask Brandon.',
+  },
 ]
 
 /**

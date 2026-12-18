@@ -97,7 +97,7 @@ test('the committed data dictionary matches prisma/schema.prisma (run scripts/ge
 test('every table is classified, so a new one is never exposed or hidden by accident', () => {
   const missing = DICTIONARY.models.map((m) => m.name).filter((n) => !ENTITY_RULES[n])
   assert.deepEqual(missing, [])
-  for (const n of ['McpGrant', 'ApiKey', 'QuickBooksConnection']) assert.equal(ENTITY_RULES[n].scope, 'never', n)
+  for (const n of ['McpGrant', 'ApiKey', 'QuickBooksConnection', 'FinancialSnapshot']) assert.equal(ENTITY_RULES[n].scope, 'never', n)
 })
 
 // ── the change log ──
@@ -163,7 +163,7 @@ test('schema: tables, fields and meanings; never the secret tables or fields', a
   const { json } = await body('/schema')
   const names = json.entities.map((e: { name: string }) => e.name)
   for (const n of ['PurchaseOrder', 'Component', 'Customer', 'SupportCase', 'ChatMessage']) assert.ok(names.includes(n), n)
-  for (const n of ['McpGrant', 'ApiKey', 'QuickBooksConnection']) assert.ok(!names.includes(n), n)
+  for (const n of ['McpGrant', 'ApiKey', 'QuickBooksConnection', 'FinancialSnapshot']) assert.ok(!names.includes(n), n)
   const person = json.entities.find((e: { name: string }) => e.name === 'Person')
   assert.ok(!person.fields.some((f: { name: string }) => f.name === 'sayToken'))
   const po = json.entities.find((e: { name: string }) => e.name === 'PurchaseOrder')

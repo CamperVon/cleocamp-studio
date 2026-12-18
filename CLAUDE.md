@@ -319,8 +319,8 @@ data. That must not happen again.
   waiting to be read back as if a person had sent it.
 - **The exception, and it is a real one: a *proposal* belongs in that inbox.**
   If a person has to confirm something before it is recorded, mailing it to
-  `mouse@` is right. (The QuickBooks routine used to be the example; since
-  23 Sept 2026 it no longer emails at all — see §6.) The test is what
+  `mouse@` is right. (The QuickBooks routine used to be the example; it no
+  longer exists — see §6.) The test is what
   happens next: if it should become a stored fact the moment Mouse reads it,
   it is knowledge and belongs in a `Note`. If a person has to say yes first,
   it is a proposal and the inbox is right.
@@ -434,51 +434,9 @@ Framework-level conventions from the Next.js scaffold live in `AGENTS.md`.
 - **Studio Mouse must be told the date.** Without it in context it cannot reason
   about lead times or due dates, and correctly refuses to guess — which means
   asking Cleo what day it is.
-- **QuickBooks' "Total Expenses" reads $0.00 when it is not.** Confirmed on
-  Cleo Couture's own books, 12 Sept 2026: the P&L returned `totalExpenses: 0`
-  while the real figure, $38,014.22, sat in the same row's
-  `DETAIL_NATURAL_HOME_AMOUNT__TOTAL` cell and `metadata.displayValue` said 0.
-  It appears to be the period-over-period trend calculation defaulting to zero
-  with no comparable prior-year period. Income and COGS group rows do the same.
-  **Get the cross-check right:** Gross Profit − Net Operating Income is exact
-  (254,193.71 − 216,179.49 = 38,014.22), but `summaryBreakdown.netOperatingIncome`
-  is NOT net operating income — on these books it held 216,114.12, which is Net
-  INCOME, after $65.37 of Other Expenses. Using it gives 38,079.59 and is wrong
-  by exactly that. Take Net Operating Income from its own row.
-  Summing the account rows is the other check, but only where subtotals are
-  genuinely separate from their children — this report carries "Total for X"
-  rows as siblings of the rows they total, and naively adding the leaves gave
-  509,415.23 against a true 38,014.22. So `totalExpenses()` in
-  `lib/integrations/quickbooks.ts` prefers the derived identity, uses the
-  line-item sum as a cross-check, treats the headline field as a last resort,
-  and carries any disagreement out with the figure instead of resolving it
-  quietly. Anything displaying these numbers shows the warning beside them.
-- **QuickBooks comes in through the Routine. The app's own OAuth is not used —
-  decided by Brandon, 12 Sept 2026.** The claude.ai connector reaches Claude
-  Code sessions (verified 12 Sept 2026) and that is the live path.
-  **Since 23 Sept 2026 the figures are recorded without anyone approving
-  them — Brandon's call.** Emailing them in as proposals meant nobody
-  confirmed them: five pulls arrived 15–20 Sept and one was recorded. Now the
-  routine saves the connector's P&L results to files and runs
-  `scripts/record-quickbooks.ts`, which reads only the report's own top-level
-  rows (`lib/qb-report.ts`), checks them against each other to the dollar
-  (`lib/pnl-check.ts`: revenue − COGS = gross profit, gross profit − net
-  operating income = the Expenses row, MTD ≤ YTD, no overnight YTD cliff),
-  and records them only if every check passes (`lib/record-pnl.ts`). If any
-  check fails, nothing is written and an `OpenQuestion` is raised with the
-  figures and the reason. The judgement a person was being asked to make is
-  now made in code, every night — so do not loosen a check to get a night
-  through. Fix the reading instead. This is not email-borne data: the
-  routine talks to QuickBooks directly, and no inbox is involved.
-  The Intuit OAuth in `lib/integrations/quickbooks.ts` is built but deliberately
-  dormant. `QBO_CLIENT_ID`, `QBO_CLIENT_SECRET` and `QBO_REDIRECT_URI` are empty
-  placeholders, `QuickBooksConnection` has no row, `isConfigured()` is false and
-  the nightly cron skips the figures step **by design**. Do not fill those in,
-  do not visit `/api/quickbooks/connect`, and do not treat the skipped cron step
-  as a bug to fix. If that decision is ever reversed, the parsing rules above —
-  the expense guard especially — still apply, because they are about the shape
-  of the report, not the transport.
-  **Reaffirmed by Brandon, 6 Nov 2026:** do not propose switching to the app's
-  own connection again. Production keys need Intuit's app assessment and
-  approval, which he called "a nightmare of steps". The cost is that Mouse
-  cannot see QuickBooks invoices or payments; a person tells her.
+- **QuickBooks and the Finances page were removed (Brandon, 18 Dec 2026).**
+  The nightly figures routine is off, and nothing in the app reads or records
+  P&L figures or bank balances (Mouse's `record_financials` is gone too). The
+  `FinancialSnapshot` and `QuickBooksConnection` tables are kept with their
+  history but unused. Do not bring them back or propose reconnecting
+  QuickBooks without Brandon asking.

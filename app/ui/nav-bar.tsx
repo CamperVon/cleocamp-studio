@@ -49,7 +49,6 @@ const OCCASIONAL: Item[] = [
   { href: '/customers', label: 'Customers' },
   { href: '/drive', label: 'Drive' },
   { href: '/files', label: 'Files' },
-  { href: '/finances', label: 'Finances' },
   { href: '/friends', label: 'Friends of the Brand' },
   { href: '/inbox', label: 'Inbox' },
   { href: '/manual', label: 'Mouse Manual' },

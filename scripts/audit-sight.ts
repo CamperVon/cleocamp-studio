@@ -24,6 +24,7 @@ const EXPECTED_ABSENT: Record<string, string> = {
   StorageCleanup: 'bookkeeping for the cron, not something to reason about',
   DailyBrief: "its own writing; including it would be a hall of mirrors",
   QuickBooksConnection: 'credentials, never in a prompt',
+  FinancialSnapshot: 'old QuickBooks figures, kept but unused since QuickBooks and the Finances page were removed (18 Dec 2026)',
   Location: 'one location; surfaces through components and variants',
   FileLink: 'navigation for the humans, not facts about the business',
   ProductionRunLine: 'included with its run',

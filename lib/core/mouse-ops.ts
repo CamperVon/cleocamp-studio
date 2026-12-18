@@ -171,7 +171,6 @@ export const MOUSE_EXPOSURE: Record<string, Exposure> = {
   delete_file: out(NONE('a deleted file is gone for good.')),
   create_calendar_event: op(NONE('delete_calendar_event (outward, needs approval).')),
   delete_calendar_event: out(NONE('create the event again.')),
-  record_financials: op(NONE('record the right figures again; the newest record is read.')),
   send_email: out(NONE('an email cannot be unsent; one held for later can be stopped with cancel_scheduled_email.')),
   cancel_scheduled_email: op(NONE('send it again with send_email.')),
   send_context_snapshot: out(NONE('an email cannot be unsent.')),

@@ -32,7 +32,6 @@ export async function proxy(req: NextRequest) {
     // The shop's "Notify me when it's back" form: stores an email against a
     // real Shopify size and sends nothing (lib/restock.ts).
     pathname === '/api/restock' ||
-    pathname.startsWith('/api/finances') ||
     pathname === '/say' ||
     pathname === '/api/say' ||
     // Trading a personal link for a session cannot itself require a session.

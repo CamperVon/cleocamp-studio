@@ -60,7 +60,8 @@ added without one.
 | `write` | Changes, through the operations in section 9. |
 
 Never readable on any scope: sign-in grants, API key hashes, the QuickBooks
-connection, and secret fields (say tokens, raw email source, file bytes).
+connection, the old QuickBooks figures (`FinancialSnapshot`, unused since
+18 Dec 2026), and secret fields (say tokens, raw email source, file bytes).
 Card numbers, bank details and keys are scrubbed from every answer whatever
 the scope.
 
@@ -107,7 +108,7 @@ A wrong field or enum value is a 400 that names the valid ones.
 ```
 
 `version` goes up by one on every real change. `source` says where the data
-came from (`shopify:…`, `quickbooks`, `studio-mouse`).
+came from (`shopify:…`, `studio-mouse`).
 
 ## 5. Staying in sync
 
@@ -139,10 +140,10 @@ an agent and Mouse can't disagree about a number.
 | `component_stock` | Components (fabric, leather, trim) by the place they sit, as Mouse records them. |
 | `vendor_spend` | Spend per vendor over a date range. |
 | `margins` | Cost and margin per product, from Mouse's costing. |
-| `cash_inputs` | Latest bank snapshot, open PO commitments, unpaid wholesale. |
 
-Money in Cleo Camp is worked out by Shopify and QuickBooks. These views show
-what those systems and Mouse's records say; they never invent a price.
+Money in Cleo Camp is worked out by Shopify. These views show what Shopify and
+Mouse's records say; they never invent a price. The app no longer reads
+QuickBooks, bank balances or P&L figures (removed 18 Dec 2026).
 
 ## 7. MCP tools
 

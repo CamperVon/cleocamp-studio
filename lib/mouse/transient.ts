@@ -122,15 +122,13 @@ export type TransientAccess = {
  * What may appear in the state, decided from access before any data is read
  * (the filter comes first, rendering second). Customer support is counts
  * only for everyone: the words of a customer email never reach a Mouse with
- * write tools (CLAUDE.md §4). Money (the recorded cash and card figures) is
- * shown to every signed-in team chat, as the old catalogue did; there is no
- * narrower rule today, and this is where one would go. Pure.
+ * write tools (CLAUDE.md §4). Money figures are not shown at all: QuickBooks
+ * and the Finances page were removed (Brandon, 18 Dec 2026). Pure.
  */
 export function transientSelection(a: TransientAccess) {
   return {
     supportCounts: true,
     supportText: false,
-    money: true,
     // The read lane can only look things up: say so, and leave out the hints
     // that only matter to a write (place ids are in the cached core anyway).
     writeHints: a.lane === 'full',
@@ -185,7 +183,6 @@ export function steppedHistory<T>(rows: T[], total: number, max = 20, step = 10)
   return rows.slice(-keep)
 }
 
-const money = (c: number | null | undefined) => (c == null ? 'unknown' : `$${(c / 100).toFixed(2)}`)
 const day = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : '—')
 
 /** The variant counts of one product on one line: "Black 1:88 2:40 · White 1:3". Pure. */
@@ -206,7 +203,7 @@ export function stockBoardLine(p: { name: string; variants: Array<{ colour: stri
 async function loadState() {
   const soon = new Date(Date.now() + 2 * 864e5)
   const week = new Date(Date.now() + 8 * 864e5)
-  const [alerts, items, products, componentsLow, pos, runs, events, forecasts, support, notes, recentNotes, sync, lastSale, finances, wholesaleUnpaid, muse] = await Promise.all([
+  const [alerts, items, products, componentsLow, pos, runs, events, forecasts, support, notes, recentNotes, sync, lastSale, wholesaleUnpaid, muse] = await Promise.all([
     db.alert.findMany({ where: { resolved: false }, orderBy: { createdAt: 'desc' }, select: { id: true, severity: true, message: true } }),
     db.actionItem.findMany({ where: { resolved: false }, orderBy: { createdAt: 'asc' }, select: { id: true, kind: true, title: true, urgent: true, dueDate: true } }),
     db.product.findMany({
@@ -233,11 +230,10 @@ async function loadState() {
     db.note.findMany({ where: { supersededAt: null, createdAt: { gte: new Date(Date.now() - 2 * 864e5) } }, select: { id: true } }),
     db.shopifySyncStatus.findUnique({ where: { id: 'singleton' }, select: { lastSyncedAt: true } }),
     db.salesSnapshot.aggregate({ _max: { date: true } }),
-    db.financialSnapshot.findFirst({ orderBy: { forDate: 'desc' }, select: { forDate: true, cashCents: true, apCents: true } }),
     db.wholesaleShipment.count({ where: { paid: false } }),
     db.researchTask.count({ where: { status: 'OPEN' } }).catch(() => 0),
   ])
-  return { alerts, items, products, componentsLow, pos, runs, events, forecasts, support, notes, recentNotes, sync, lastSale, finances, wholesaleUnpaid, muse, soon }
+  return { alerts, items, products, componentsLow, pos, runs, events, forecasts, support, notes, recentNotes, sync, lastSale, wholesaleUnpaid, muse, soon }
 }
 
 type Loaded = Awaited<ReturnType<typeof loadState>>
@@ -344,8 +340,7 @@ export function transientSections(d: Loaded, a: TransientAccess, prefetch: strin
     lines: [
       `- ${d.notes} current notes, none printed here: a record's notes come with open_record. ${d.recentNotes.length} added in the last two days.`,
       `- Wholesale shipments marked unpaid: ${d.wholesaleUnpaid}. Open Muse research tasks: ${d.muse}.`,
-      sel.money && d.finances ? `- Money as last recorded, ${day(d.finances.forDate)}: cash ${money(d.finances.cashCents === null ? null : Number(d.finances.cashCents))}, card ${money(d.finances.apCents === null ? null : Number(d.finances.apCents))}. Cash is not tracked and is not expected to be current: never raise its age.` : null,
-    ].filter((l): l is string => !!l),
+    ],
   })
 
   return S

@@ -9,7 +9,6 @@ import { whoSaidWhat, renderWhoSaidWhat } from '@/lib/mouse/who-said-what'
 import { sendEmail } from '@/lib/email'
 import { fetchFeed } from '@/lib/integrations/calendar'
 import { composeDigest } from '@/lib/mouse/digest'
-import { snapshotPosition, isConfigured as qboConfigured } from '@/lib/integrations/quickbooks'
 import { isConfigured as shopifyConfigured } from '@/lib/integrations/shopify'
 import { syncShopify } from '@/lib/integrations/shopify-sync'
 import { cleanupStorage } from '@/lib/mouse/storage-cleanup'
@@ -138,9 +137,11 @@ export async function GET(req: NextRequest) {
     return { added: r.added.length, asked: r.asked.length }
   })
 
-  // First the structured intake — the routine's balances email is data, not
-  // correspondence, and should not be reasoned about.
-  await step('balances', () => processInbox())
+  // First tidy the inbox: retired "QuickBooks figures" emails are marked read
+  // and repeat machine reports collapse to the newest, so the pass below never
+  // reasons about them. Nothing here records figures (QuickBooks and the
+  // Finances page were removed, Brandon 18 Dec 2026).
+  await step('inboxTidy', () => processInbox())
 
   // Customer mail to support@, read by a Mouse with no tools — before the
   // pass below, which must never see it. Catches anything the read-on-arrival
@@ -164,38 +165,11 @@ export async function GET(req: NextRequest) {
     return { read: r.read, raised: r.raised, model: r.model }
   })
 
-  // Also keeps the Intuit connection alive. Refresh tokens die after 100 days
-  // unused, so this runs whether or not anyone asked for the figures.
-  await step('quickbooks', async () => {
-    // Paused until the books are reconciled. Skipping quietly rather than
-    // failing every night — an error log that is always there gets ignored,
-    // and then a real one gets ignored with it.
-    if (!qboConfigured()) return { skipped: 'not connected' }
-    const p = await snapshotPosition()
-    return { asOf: p.asOf, cash: Number(p.cashCents) / 100, ar: Number(p.arCents) / 100 }
-  })
-
   // ── 3. Raise what needs raising ──────────────────────────
   // Shared with the chat route (lib/mouse/agent.ts), which calls the same
   // function mid-day after a write that could move a forecast, so this is
   // now the nightly catch-all rather than the only time it ever runs.
   await step('alerts', () => refreshForecastsAndAlerts())
-
-  // Cash used to be nagged about here: a nightly check that raised
-  // "cash figures are N days old" whenever the last snapshot aged past a week.
-  // That alert could never be satisfied. Cleo dropped cash from the Finances
-  // page on 12 Sept — QuickBooks exposes no live bank balance to any API, and
-  // the manual workflow is one she does not run — so the page is P&L only and
-  // nothing refreshes that snapshot. The job was warning, every single night,
-  // that a number nobody maintains had not been maintained.
-  // Removed 16 Sept 2026 at Cleo's request. Any still-open ones are closed.
-  await step('financeAlertCleanup', async () => {
-    const r = await db.alert.updateMany({
-      where: { resolved: false, dedupeKey: { in: ['finance:stale', 'finance:none'] } },
-      data: { resolved: true, resolvedAt: new Date() },
-    })
-    return { closed: r.count }
-  })
 
   // ── 4. Calendar entries for the dates that matter ────────
   // Used to append a fresh "Order X" entry every night and never remove the

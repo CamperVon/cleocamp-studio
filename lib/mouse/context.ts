@@ -230,7 +230,7 @@ export const CATALOG_PO_ORDER = [{ poNumber: 'asc' as const }, { id: 'asc' as co
 export const CATALOG_RUN_ORDER = [{ expectedReadyAt: 'asc' as const }, { id: 'asc' as const }]
 
 export async function buildCatalog(opts: { notes?: 'full' | 'index'; catalog?: 'full' | 'index' } = {}): Promise<string> {
-  const [products, components, vendors, locations, items, pos, runs, lastSale, notes, events, forecasts, alerts, people, finances, sales, wholesale, shopifySync, docDefaults, notify] = await Promise.all([
+  const [products, components, vendors, locations, items, pos, runs, lastSale, notes, events, forecasts, alerts, people, sales, wholesale, shopifySync, docDefaults, notify] = await Promise.all([
     db.product.findMany({ orderBy: { name: 'asc' }, include: PRODUCT_INCLUDE }),
     db.component.findMany({
       // A retired record (merged, split, discontinued) is history, not stock.
@@ -272,7 +272,6 @@ export async function buildCatalog(opts: { notes?: 'full' | 'index'; catalog?: '
     db.forecastResult.findMany({ include: { product: true, component: true } }),
     db.alert.findMany({ where: { resolved: false }, orderBy: { createdAt: 'desc' } }),
     db.person.findMany({ where: { active: true } }),
-    db.financialSnapshot.findFirst({ orderBy: { forDate: 'desc' } }),
     db.salesSnapshot.groupBy({
       by: ['productVariantId'],
       _sum: { unitsSold: true },
@@ -563,27 +562,6 @@ export async function buildCatalog(opts: { notes?: 'full' | 'index'; catalog?: '
     for (const p of people) L.push(`- ${p.name}${p.role ? ` — ${p.role}` : ''}`)
   }
 
-  if (finances) {
-    L.push('\n## Money, as last recorded')
-    L.push(
-      `As of ${finances.forDate.toISOString().slice(0, 10)}: ` +
-        `${finances.cashCents === null ? 'cash unknown' : '$' + (Number(finances.cashCents) / 100).toLocaleString()} in the bank, ` +
-        `${finances.apCents === null ? 'card unknown' : '$' + (Number(finances.apCents) / 100).toLocaleString()} owed on the card.`,
-    )
-    // Cleo, 16 Sept: stop flagging this. The old line ended "these do not
-    // refresh on their own", which read as a standing complaint and had Mouse
-    // opening the brief with the cash figure being stale — every day, about a
-    // number that is deliberately not maintained. Cash came off the Finances
-    // page on 12 Sept because QuickBooks exposes no live bank balance. Say how
-    // old it is when asked; do not volunteer it as a problem.
-    L.push(
-      'Cash is NOT tracked here and is not expected to be current. Cleo removed it',
-      'from the Finances page deliberately. Never raise its age as an alert, a',
-      'warning, or a line in the daily brief. If she asks about cash, give the date',
-      'it is as of and leave it there.',
-    )
-  }
-
   if (notify) {
     const onOff = (b: boolean) => (b ? 'ON' : 'off')
     L.push('\n## Scheduled emails')
@@ -652,7 +630,7 @@ export async function buildCatalog(opts: { notes?: 'full' | 'index'; catalog?: '
  * Stable is an allowlist, and every section not on it is live. Notes are
  * live on purpose (Brandon, 6 Oct 2026: high-churn and business-critical),
  * as are the date, counts, stock, orders, runs, forecasts, alerts, calendar,
- * to-dos and money. The five below change only when someone edits a place,
+ * to-dos. The five below change only when someone edits a place,
  * a vendor's details, a wholesale store, a person, or the printed document
  * defaults; none of them carries a count, a status or a date.
  */
@@ -674,8 +652,8 @@ export const STABLE_SECTIONS: readonly string[] = [
  * under one five-minute mark, written again on 22 of 31 compared chat
  * turns, nearly always for real data the turn itself had just changed: a
  * to-do, a note, a received order. One changed line anywhere meant writing
- * all of it again. These seven small sections change most (about 5,700
- * tokens together) and go last, under a mark of their own, so a change
+ * all of it again. These small sections change most (about 5,700
+ * tokens together, before the money section was removed on 18 Dec 2026) and go last, under a mark of their own, so a change
  * there leaves everything ahead of them readable from the cache.
  *
  * Same rule as the stable split: whole sections move, each byte for byte
@@ -687,7 +665,6 @@ export const TAIL_SECTIONS: readonly string[] = [
   'Your own forecasts, from the last nightly run',
   'Alerts you have raised, still open',
   'Calendar, from today onward',
-  'Money, as last recorded',
   'Scheduled emails',
   'Open questions and todos',
   'Customer support (support@cleocamp.com)',

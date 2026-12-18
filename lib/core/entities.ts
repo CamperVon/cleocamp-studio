@@ -72,7 +72,9 @@ export const ENTITY_RULES: Record<string, EntityRule> = {
   InboundEmail: { scope: 'correspondence', system: 'email', hidden: ['raw'] },
   DailyBrief: R(),
   QuickBooksConnection: { scope: 'never' },
-  FinancialSnapshot: R('quickbooks'),
+  // Old QuickBooks figures, kept with their history but unread since QuickBooks
+  // and the Finances page were removed (Brandon, 18 Dec 2026).
+  FinancialSnapshot: { scope: 'never' },
   SentEmail: { scope: 'correspondence', system: 'email' },
   DigestSend: { scope: 'system', system: 'email' },
   WholesaleAccount: R('studio-mouse', { contactFields: ['contactName', 'email', 'address'] }),

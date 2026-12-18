@@ -90,7 +90,6 @@ export const TOOL_KINDS: Record<string, ToolKind> = {
   merge_component: 'changes',
   note_problem: 'changes', // writes the troubleshooting log
   raise_question: 'changes',
-  record_financials: 'changes',
   record_pull_return: 'changes',
   record_stylist_pull: 'changes',
   record_stylist_request: 'changes',

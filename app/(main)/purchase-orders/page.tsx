@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic'
 /**
  * Every purchase order, findable regardless of status — the gap that sent
  * Brandon looking for a "Purchase Orders" tab that didn't exist (3 Sept
- * 2026). Home and Finances deliberately only show SENT/PARTIALLY_RECEIVED —
+ * 2026). Home deliberately only shows SENT/PARTIALLY_RECEIVED —
  * this is the one place a DRAFT you made yesterday is still where you left it.
  *
  * RECEIVED is deliberately about goods only, not "Completed" — asked for
@@ -17,7 +17,7 @@ export const dynamic = 'force-dynamic'
  * with the balance genuinely not due till 2 Nov. Calling that "Completed"
  * would have been wrong on the very order used to ask for it. Goods status
  * and payment status are shown as two separate facts instead, reusing the
- * same paymentStages() the Finances page already trusts.
+ * paymentStages() from lib/payments.ts.
  */
 const STATUS: Record<string, { label: string; tone: 'neutral' | 'accent' | 'warn' | 'urgent' }> = {
   DRAFT: { label: 'Draft — not sent', tone: 'warn' },

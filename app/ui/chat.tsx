@@ -26,7 +26,7 @@ type PendingFile = { filename: string; mediaType: string; base64: string }
 // text those are just asterisks and dead words — this turns the two into a
 // real <strong> and a real clickable link, without pulling in a markdown
 // library for what amounts to two patterns.
-const INLINE = /(\*\*[^*]+\*\*)|(https?:\/\/[^\s)]+)|(\/(?:po|products|components|vendors|finances|inbox|items)(?:\/[A-Za-z0-9._-]+)*)/g
+const INLINE = /(\*\*[^*]+\*\*)|(https?:\/\/[^\s)]+)|(\/(?:po|products|components|vendors|inbox|items)(?:\/[A-Za-z0-9._-]+)*)/g
 
 // A link at the end of a sentence pulls the full stop in with it otherwise —
 // "see /po/2359." would point at "/po/2359." and 404.

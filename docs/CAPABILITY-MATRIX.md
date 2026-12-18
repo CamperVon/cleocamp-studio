@@ -1,8 +1,8 @@
 # Studio Mouse: capability matrix for agents
 
-Generated from the code by `scripts/capability-matrix.ts` on 2026-12-17. Every capability Studio Mouse has, and how any agent client with a key reaches it. Nothing here names an agent: a client with the same scopes gets the same capabilities.
+Generated from the code by `scripts/capability-matrix.ts` on 2026-12-18. Every capability Studio Mouse has, and how any agent client with a key reaches it. Nothing here names an agent: a client with the same scopes gets the same capabilities.
 
-**Coverage:** Mouse has 108 tools. 90 are write operations, 18 are look-ups, 0 are held back. A test (`tests/agent-ops.test.ts`) fails if a new Mouse tool is added without being exposed here or given a written reason.
+**Coverage:** Mouse has 107 tools. 89 are write operations, 18 are look-ups, 0 are held back. A test (`tests/agent-ops.test.ts`) fails if a new Mouse tool is added without being exposed here or given a written reason.
 
 ## How to call
 
@@ -73,7 +73,6 @@ Output for every operation: `{ write_id, operation, status, gate, message, resul
 | `patterns` | The physical patterns a style is cut from (16 Oct 2026). | applies | — | Shopify | `action*` list/add/update, `styleNumber` string, `code` string, `description` string, `fabric` string, `heldBy` string, `status` ACTIVE/RETIRING/ARCHIVED, `notes` string | No automatic undo: update the pattern back, or retire it. |
 | `post_research_report` | Post the report on a research task: summary, markdown report, sources, comparisons by componentId, an optional PDF and attachments. | applies | — | database only | `task_id*` string, `summary*` string, `report*` string, `sources` array, `comparisons` array, `pdf` string, `attachments` [{filename*, mediaType*, data*}] | No automatic undo: change it back with another operation. |
 | `raise_question` | Record something you need to know but were not told. | applies | — | database only | `title*` string, `detail` string, `entityType` VENDOR/PRODUCT/PRODUCT_VARIANT/COMPONENT/PRODUCTION_RUN/PURCHASE_ORDER/GENERAL, `entityId` string, `separate` boolean, `urgent` boolean | Undo on the Agent changes page. Closes a question this client raised. |
-| `record_financials` | Record where the money stands, from figures a person gives you or from a QuickBooks report they paste in. | applies | — | database only | `asOfDate*` string, `cash` number, `receivables` number, `payables` number, `revenueMonthToDate` number, `revenueYearToDate` number, `expensesMonthToDate` number, `expensesYearToDate` number, `cogsYearToDate` number, `netIncomeYearToDate` number, `note` string | No automatic undo: record the right figures again; the newest record is read. |
 | `record_order` | Record a purchase completed for the business: merchant, order number, items, prices, shipping, tax, ship-to, carrier, tracking, delivery estimate. | applies | — | database only | `merchant*` string, `orderNumber*` string, `orderedAt*` string, `items*` [{description*, quantity*, unitPriceCents, sku, url}], `currency` USD/EUR/GBP/CAD, `subtotalCents` integer, `shippingCents` integer, `taxCents` integer, `totalCents*` integer, `shipTo` string, `carrier` string, `trackingNumber` string, `estimatedDelivery` string, `status` ORDERED/SHIPPED/DELIVERED/CANCELLED/RETURNED, `notes` string | Undo on the Agent changes page. |
 | `record_pull_return` | Pieces back from a stylist pull. | applies | — | database only | `pullId*` string, `items` [{productVariantId, lineId, qty*}], `everythingBack` boolean, `undo` boolean, `dueBackAt` string | No automatic undo: log a correction with update_stylist_pull. |
 | `record_stylist_pull` | Pieces lent to a stylist for a shoot. | applies | — | Shopify | `stylistId` string, `stylistName*` string, `items*` [{productVariantId*, qty*, fromSales, fromSalesOnly}], `sentAt` string, `dueBackAt` string, `project` string, `notes` string, `requestId` string, `requestFullyMet` boolean | No automatic undo: update_stylist_pull or close_stylist_pull. |
@@ -84,7 +83,7 @@ Output for every operation: `{ write_id, operation, status, gate, message, resul
 | `remove_contact` | Take someone off Friends of the Brand or the Cleo Crew (hidden, not deleted), or put them back with restore: true. | applies | — | database only | `contactId*` string, `restore` boolean | No automatic undo: run it again with restore: true. |
 | `remove_unused_variants` | Remove sizes or colours of a product that were made in the app and never used, when a person says they should not exist (Brandon, 30 Nov 2026: the Tutu became one size and its L/XL variants had to be "cleared out"). | applies | — | Shopify | `variantIds*` array | No automatic undo: create_product_variants again. |
 | `rename_variant_sizes` | Change what a product's sizes are called — "0" to "XS" and so on — across every colourway at once. | applies | — | Shopify | `productId*` string, `renames*` [{from*, to*}] | No automatic undo: rename them back. |
-| `resolve_item` | Close an open item from "Things to tend to" — a QUESTION once answered, or a TODO once done. | applies | — | database only | `id*` string, `resolution*` string, `withoutRecording` boolean | No automatic undo: raise it again, or ask a person to reopen it in the app. |
+| `resolve_item` | Close an open item from "Things to tend to" — a QUESTION once answered, or a TODO once done. | applies | — | database only | `id*` string, `resolution*` string | No automatic undo: raise it again, or ask a person to reopen it in the app. |
 | `retire_note` | Mark a note as no longer true, without writing a replacement — a plan that was dropped, an instruction already carried out, a price from a vendor no longer used. | applies | — | database only | `noteIds*` string, `because` string | No automatic undo: add the note again with add_note. |
 | `save_contact` | Add someone to Friends of the Brand or the Cleo Crew, or change them. | applies | — | database only | `contactId` string, `circle` FRIEND_OF_BRAND/CREW/WORKS_WITH, `name` string, `role` string, `company` string, `email` string, `phone` string, `instagram` string, `address` string, `notes` string, `atTop` boolean | No automatic undo: remove_contact. |
 | `save_customer` | Add a customer to the Notable list on the Customers page, or change their notes. | applies | — | Shopify | `customerId` string, `name` string, `email` string, `notes` string, `pinned` boolean | No automatic undo: save_customer again with the old notes, or pinned: false. |
@@ -161,7 +160,6 @@ Output: `{ lookup, result }`, `result` being exactly what Mouse gets.
 | `component_stock` | Components and materials where they sit, as Mouse has recorded them: the running count at each place (the studio or a maker such as Lorena), the total, still owed on open POs, and the reorder threshold. | component, category, held_at |
 | `vendor_spend` | What was ordered from each vendor in a period: the value of purchase-order lines on POs ordered in the window (not drafts or cancelled), by currency. | from, to |
 | `margins` | Cost and margin per product, from the same cost calculation the app's product pages use (lib/product-cost.ts): the recipe priced at each component's cost of record plus the maker's latest charge, low and high across variants, against retail and wholesale. | product |
-| `cash_inputs` | The inputs to a cash and runway view: the latest QuickBooks figures the nightly routine recorded (cash, receivables, payables, revenue and expenses month and year to date), the value still owed on open POs, and wholesale shipments not yet marked paid. | — |
 
 ## Tables (read with query_records / get_record / changes_since)
 
@@ -172,9 +170,9 @@ Every field of every table below is readable with the scope shown; contact field
 | `chats` | ChatAttachment, ChatMessage, ChatThread |
 | `contacts` | Contact, Stylist |
 | `correspondence` | InboundEmail, SentEmail, TelnyxMessage |
-| **none** (never readable) | ApiKey, McpGrant, QuickBooksConnection |
+| **none** (never readable) | ApiKey, FinancialSnapshot, McpGrant, QuickBooksConnection |
 | `pii` | Customer, CustomerNotice, RestockRequest, SupportCase, SupportMessage |
-| `read` | ActionItem, Alert, BomLine, CalendarEvent, Colorway, Component, ComponentLocationStock, DailyBrief, DocumentDefaults, DriveRecent, FileLink, FinancialSnapshot, ForecastResult, InventoryEvent, KitPart, LineSheetMeta, LineSheetRow, Location, Note, NotificationSettings, OrderRecord, Pattern, PendingReceipt, Person, Product, ProductVariant, ProductionRun, ProductionRunCost, ProductionRunLine, PurchaseOrder, PurchaseOrderLine, ResearchQuestion, ResearchTask, RetiredStyleNumber, SalesSnapshot, StoredFile, StoredFileLink, Style, StyleCode, StylistPull, StylistPullLine, StylistRequest, StylistStockEvent, Vendor, WholesaleAccount, WholesaleShipment, WholesaleShipmentLine |
+| `read` | ActionItem, Alert, BomLine, CalendarEvent, Colorway, Component, ComponentLocationStock, DailyBrief, DocumentDefaults, DriveRecent, FileLink, ForecastResult, InventoryEvent, KitPart, LineSheetMeta, LineSheetRow, Location, Note, NotificationSettings, OrderRecord, Pattern, PendingReceipt, Person, Product, ProductVariant, ProductionRun, ProductionRunCost, ProductionRunLine, PurchaseOrder, PurchaseOrderLine, ResearchQuestion, ResearchTask, RetiredStyleNumber, SalesSnapshot, StoredFile, StoredFileLink, Style, StyleCode, StylistPull, StylistPullLine, StylistRequest, StylistStockEvent, Vendor, WholesaleAccount, WholesaleShipment, WholesaleShipmentLine |
 | `system` | ApiClient, ChangeLog, DigestSend, McpCall, McpClient, ModelUsage, MouseIssue, ShadowRun, ShopifySyncStatus, StorageCleanup, WriteRequest |
 
 ## MCP tools for a client key
@@ -201,8 +199,8 @@ Every field of every table below is readable with the scope shown; contact field
 - **Sending a reply to a customer's support email.** Mouse has no tool for it either. Customer mail is the least trusted input there is (CLAUDE.md §4): a reply goes only when Brandon, Cleo or Jane taps Send on the Support page, and the tap is what applies a cancel or refund. Support cases, their drafted replies and their status are readable (`SupportCase`, `pii` scope).
 - **Raw SQL, a database connection string, or a direct table write.** By design (Brandon, 13 Dec 2026): every agent reads and writes through this one service layer, so every check Mouse makes holds.
 - **`tell_mouse` and `tell_claude_code`.** They exist for a person's own Claude chat. An agent with a key does what they do directly: anything Mouse can do is an operation, and a bug goes in with `note_problem`.
-- **QuickBooks invoices and payments.** Mouse cannot see them either (Brandon, 6 Nov 2026: no direct QuickBooks connection). P&L figures Mouse records are readable (`FinancialSnapshot`); `record_financials` records new ones.
+- **QuickBooks, P&L figures and bank balances.** Removed from the app (Brandon, 18 Dec 2026): Mouse neither sees nor records them. The old figures (`FinancialSnapshot`) are kept but never readable on any scope.
 - **A PO's balance as paid.** Mouse has no such field: the deposit is recorded (`update_purchase_order` `depositPaidAt`), the balance is the PO total less the deposit (`get_document` gives both), and a balance payment is recorded as a note on the PO (`add_note`).
-- **Keys, sign-in grants, the QuickBooks connection row.** Credentials, never readable on any scope.
+- **Keys, sign-in grants, the old QuickBooks connection row.** Credentials, never readable on any scope.
 
-Tools by Mouse's own kind: read-lane 13, look-up, Opus 5, answers, Opus 5, changes 85.
+Tools by Mouse's own kind: read-lane 13, look-up, Opus 5, answers, Opus 5, changes 84.
