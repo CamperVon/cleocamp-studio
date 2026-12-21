@@ -96,6 +96,7 @@ export const TOOL_KINDS: Record<string, ToolKind> = {
   refresh_corner: 'changes',
   refund_friends_family: 'changes',
   refund_shipping: 'changes',
+  email_order_receipt: 'changes',
   remove_contact: 'changes',
   rename_variant_sizes: 'changes',
   remove_unused_variants: 'changes',

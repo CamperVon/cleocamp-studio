@@ -1,8 +1,8 @@
 # Studio Mouse: capability matrix for agents
 
-Generated from the code by `scripts/capability-matrix.ts` on 2026-12-18. Every capability Studio Mouse has, and how any agent client with a key reaches it. Nothing here names an agent: a client with the same scopes gets the same capabilities.
+Generated from the code by `scripts/capability-matrix.ts` on 2026-12-21. Every capability Studio Mouse has, and how any agent client with a key reaches it. Nothing here names an agent: a client with the same scopes gets the same capabilities.
 
-**Coverage:** Mouse has 107 tools. 89 are write operations, 18 are look-ups, 0 are held back. A test (`tests/agent-ops.test.ts`) fails if a new Mouse tool is added without being exposed here or given a written reason.
+**Coverage:** Mouse has 108 tools. 90 are write operations, 18 are look-ups, 0 are held back. A test (`tests/agent-ops.test.ts`) fails if a new Mouse tool is added without being exposed here or given a written reason.
 
 ## How to call
 
@@ -54,6 +54,7 @@ Output for every operation: `{ write_id, operation, status, gate, message, resul
 | `dismiss_alert` | Clear an alert from "Needs you now" when it is no longer worth acting on — the order it was telling someone to place has been placed, the stock it was about has landed, the thing was handled off-app. | applies | — | database only | `alertIds*` string, `because` string | No automatic undo: an alert comes back by itself after a week if the condition still holds. |
 | `edit_shopify_listing` | Change a product listing on Shopify itself, and keep the app in step (Brandon, 10 Dec 2026: "Make sure mouse can in future", after three "I couldn't do this" flags in one day). | applies | — | Shopify, email | `action*` look/set_price/rename_sizes/delete_variants/set_tax/set_weight/publish/unpublish/set_status, `productId` string, `shopifyProductId` string, `sizes` array, `colours` array, `price` string, `compareAtPrice` string,null, `renames` [{from*, to*}], `taxable` boolean, `category` string, `weight` number, `unit` string, `channels` array, `status` string, `confirmed` boolean | No automatic undo: edit the listing back (action "look" shows the current listing). |
 | `email_invoice_copy` | Email the team a copy of an invoice that has already gone to a customer, with the invoice as a PDF, by order number ("2644"). | applies with approval | always | Shopify, email | `order*` string, `to` array | No automatic undo: an email cannot be unsent. |
+| `email_order_receipt` | Email the customer a PDF receipt for a web order that is already paid, by order number ("2303"). | applies with approval | confirmed: true | Shopify | `orderName*` string, `email` string, `total` number, `confirmed` boolean | No automatic undo: an email cannot be unsent. |
 | `flag_for_brandon` | Tell Brandon you could not do something, or could not understand it. | applies | — | email | `kind*` cant_do/unclear, `what*` string, `why*` string, `from` string | No automatic undo: resolve the flag it made with resolve_item. |
 | `gift_items` | Gift pieces: to press, a stylist, a friend. | applies with approval | confirmed: true | Shopify | `recipientName*` string, `recipientEmail` string, `items*` [{productVariantId*, quantity}], `shipTo` string, `handedOver` boolean, `askForAddress` boolean, `message` string, `reason` string, `confirmed` boolean | No automatic undo: cancel the $0 order in Shopify. |
 | `hand_to_muse` | Hand a research task to Muse, the team's outside research assistant (finding a better price or another supplier worldwide, a supplier's stock, lead times, minimums, shipping options). | applies with approval | always | research task for the outside researcher | `title*` string, `brief*` string, `records` [{kind*, id*}], `fileIds` array | No automatic undo: close_muse_task. Outward because the brief leaves the company. |
@@ -203,4 +204,4 @@ Every field of every table below is readable with the scope shown; contact field
 - **A PO's balance as paid.** Mouse has no such field: the deposit is recorded (`update_purchase_order` `depositPaidAt`), the balance is the PO total less the deposit (`get_document` gives both), and a balance payment is recorded as a note on the PO (`add_note`).
 - **Keys, sign-in grants, the old QuickBooks connection row.** Credentials, never readable on any scope.
 
-Tools by Mouse's own kind: read-lane 13, look-up, Opus 5, answers, Opus 5, changes 84.
+Tools by Mouse's own kind: read-lane 13, look-up, Opus 5, answers, Opus 5, changes 85.

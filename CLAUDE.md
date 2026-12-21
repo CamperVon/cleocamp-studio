@@ -201,7 +201,11 @@ data. That must not happen again.
   another address gets their order treated as theirs when the name on it
   matches (`namesMatch`, never the order number alone); that is enough for a
   cancel, since the money can only go back to the card that paid, but an
-  address change still needs the order's own email. **One exception, approved
+  address change still needs the order's own email. A paid web order's
+  receipt is emailed by Mouse when Brandon, Cleo or Jane asks in chat and says
+  yes to the address and total (Brandon, 21 Dec 2026: "Sure if we ask";
+  `email_order_receipt`), only to the email on the Shopify order, never from
+  email. **One exception, approved
   by Brandon 24 Sept 2026:** a fixed "your email arrived" note (`autoAckText`
   in `lib/support/reply.ts`), once per customer ever, never to spam, fires,
   forwards or machine addresses. It is fixed text — never let a model write

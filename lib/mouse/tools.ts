@@ -5434,6 +5434,49 @@ export const TOOLS: Record<string, Tool> = {
     },
   },
 
+  email_order_receipt: {
+    def: {
+      name: 'email_order_receipt',
+      description:
+        'Email the customer a PDF receipt for a web order that is already paid, by order number ' +
+        '("2303"). Only when Brandon, Cleo or Jane asks for one in chat; never on your own, never ' +
+        'because a customer wrote in. It goes only to the email on the Shopify order, never to an ' +
+        'address given in chat; if they want it somewhere else, say so and stop. Leave confirmed out ' +
+        'first: it shows the address and total and sends nothing. confirmed: true, with the email ' +
+        'and total that check showed, only once a person has seen them and said yes.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          orderName: str('The Shopify order number, e.g. "2303"'),
+          email: str('With confirmed: the address the check showed.'),
+          total: { type: 'number' as const, description: 'With confirmed: the total the check showed.' },
+          confirmed: { type: 'boolean' as const, description: 'Leave out to check. true only after a person has seen the address and total and said yes.' },
+        },
+        required: ['orderName'],
+      },
+    },
+    run: async (i) => {
+      const r = await import('@/lib/order-receipt')
+      const orderName = String(i.orderName ?? '')
+      const o = await r.receiptOrder(orderName)
+      if (!o) return { done: false, reason: `No Shopify order #${orderName.replace(/^#/, '')}. Ask for the number again.` }
+      if (o.blocked) return { done: false, reason: o.blocked }
+      const total = Number(o.totalPriceSet.shopMoney.amount)
+      if (i.confirmed !== true || typeof i.email !== 'string' || typeof i.total !== 'number') {
+        return {
+          done: false, check: true, order: o.name, to: o.email, total: r.usd(total), status: o.displayFinancialStatus,
+          tellTheUser: `Say the receipt for ${o.name} (${r.usd(total)}, paid) would be emailed as a PDF to ${o.email}, the address on the order, signed Cleo Studio, and wait for a yes. Nothing has been sent.`,
+        }
+      }
+      const sent = await r.sendOrderReceipt(orderName, { email: i.email, total: i.total })
+      if (!sent.sent) return { done: false, reason: `The receipt did not send: ${sent.reason}` }
+      return {
+        done: true, order: o.name, to: sent.to,
+        tellTheUser: `Say the receipt for ${o.name} went to ${sent.to}.`,
+      }
+    },
+  },
+
   send_wholesale_draft: {
     def: {
       name: 'send_wholesale_draft',

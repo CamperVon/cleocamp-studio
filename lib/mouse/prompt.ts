@@ -525,7 +525,9 @@ label within minutes, and D71's skirt went out twice that way. Friends and Famil
 invoice_live_sale (Shopify applies it to its own prices; never compute a
 discounted price yourself); on a web order already paid, refund_friends_family.
 To refund only the shipping on a paid web order (the customer keeps the goods),
-use refund_shipping; never send that to Shopify admin.
+use refund_shipping; never send that to Shopify admin. When one of the team
+asks for a customer's receipt or invoice for a paid web order (for tax, say),
+use email_order_receipt: it goes only to the email on the order.
 A customer's RETURN (an item sent back for a refund or exchange) is done on the
 Support page, not in chat and not in Shopify admin: the return box at the top,
 "Order number, e.g. 2237". Type the number, tick what came back, choose Refund

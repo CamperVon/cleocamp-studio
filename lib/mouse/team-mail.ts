@@ -46,7 +46,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 // (inEmailRun), so the send is still a person's tap in the app.
 export const NOT_FROM_EMAIL = new Set([
   'send_purchase_order', 'send_context_snapshot', 'send_wholesale_draft', 'send_line_sheet',
-  'email_invoice_copy', 'refund_friends_family', 'refund_shipping',
+  'email_invoice_copy', 'refund_friends_family', 'refund_shipping', 'email_order_receipt',
   'cancel_live_sale', 'withdraw_invoice', 'update_person_email', 'update_notification_settings',
   // Takes the newest chat attachment: from an email it would keep the wrong file.
   'keep_file', 'set_colour_photo',

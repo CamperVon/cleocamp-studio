@@ -1231,6 +1231,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/count-replaced.ts`, `lib/shopify-import.ts` (`importShopifyProduct`), `lib/mouse/tools.ts` (`import_from_shopify`), `tests/count-replaced.test.ts`.
 - **Needs:** Shopify.
 
+### Email a customer a receipt for a paid web order
+- **Problem:** a team member asked the assistant to send a customer an invoice of their purchase for tax purposes, and nothing could: the invoice tools are for orders the assistant drafts, and the invoice copy goes to the team only.
+- **Change:** new `email_order_receipt` tool. It reads the order from Shopify and draws a PDF receipt (lines, discount, subtotal, shipping, tax, total paid, any refund since), every figure Shopify's own under its label, none added up by the assistant. It is sent only to the email on the Shopify order, never to an address given in chat, with fixed covering text from the support address. A check run shows the address and total and sends nothing; `confirmed: true` must carry both, and the send is refused if either has changed. Refused for cancelled, unpaid, fully refunded and email-less orders. Only when a team member asks; not allowed from email (`NOT_FROM_EMAIL`); outward for agents.
+- **Files:** `lib/order-receipt.tsx`, `lib/mouse/tools.ts`, `lib/mouse/prompt.ts`, `lib/mouse/team-mail.ts`, `lib/mouse/tool-kinds.ts`, `lib/core/mouse-ops.ts`, `docs/CAPABILITY-MATRIX.md`, `tests/order-receipt.test.ts`.
+- **Needs:** Shopify (order read) and email.
+
 ---
 
 ## Setup notes for a new install

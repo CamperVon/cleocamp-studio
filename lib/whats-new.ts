@@ -585,6 +585,11 @@ export const WHATS_NEW: Update[] = [
     title: 'Finances page and QuickBooks removed',
     text: 'The Finances page and the nightly QuickBooks figures are gone, and Mouse no longer tracks revenue or bank balances. For money questions, ask Brandon.',
   },
+  {
+    on: '2026-12-21',
+    title: 'Mouse can email a customer their receipt',
+    text: 'Ask Mouse in chat for a receipt on a paid web order (for example "send the receipt for 2303"). She shows the address on the order and the total, and on your yes emails the customer a PDF receipt, signed Cleo Studio. It only ever goes to the email on the order.',
+  },
 ]
 
 /**

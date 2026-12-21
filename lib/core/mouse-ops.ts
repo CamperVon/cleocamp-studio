@@ -151,6 +151,7 @@ export const MOUSE_EXPOSURE: Record<string, Exposure> = {
   gift_items: out(NONE('cancel the $0 order in Shopify.'), confirmed),
   refund_friends_family: out(NONE('a refund cannot be taken back.'), confirmed),
   refund_shipping: out(NONE('a refund cannot be taken back.'), confirmed),
+  email_order_receipt: out(NONE('an email cannot be unsent.'), confirmed),
   mark_shipped: out(NONE('Shopify fulfilments are fixed in Shopify by a person.')),
   set_order_shipping_address: out(NONE('set the old address back, before a label is made.')),
   set_order_email: out(NONE('set the old email back.')),
