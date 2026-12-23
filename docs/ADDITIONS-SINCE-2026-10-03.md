@@ -1237,6 +1237,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/order-receipt.tsx`, `lib/mouse/tools.ts`, `lib/mouse/prompt.ts`, `lib/mouse/team-mail.ts`, `lib/mouse/tool-kinds.ts`, `lib/core/mouse-ops.ts`, `docs/CAPABILITY-MATRIX.md`, `tests/order-receipt.test.ts`.
 - **Needs:** Shopify (order read) and email.
 
+### A free ($0) line can sit with an order-wide percentage discount
+- **Problem:** an invoice with one item given free and others at the standing percentage discount was refused, because any named price was treated as clashing with the discount. The assistant split it into an invoice and a separate gift, and blamed the store platform for a check that was its own.
+- **Change:** `namedPriceClashesWithFF` treats a $0 line as a gift, not a price, since the percentage of nothing is nothing; any other named price still stops and asks. The refusal now says the check is the app's own.
+- **Files:** `lib/friends-family.ts`, `lib/mouse/tools.ts` (`invoice_live_sale`), `tests/friends-family-clash.test.ts`.
+- **Needs:** Shopify.
+
 ---
 
 ## Setup notes for a new install

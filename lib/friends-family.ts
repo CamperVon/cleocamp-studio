@@ -17,6 +17,18 @@ export const FRIENDS_AND_FAMILY = { percent: 20, title: 'Friends and Family' } a
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 
+/**
+ * Whether a named price on an invoice clashes with Friends and Family, which
+ * Shopify takes off its own retail prices: a named price would quietly
+ * replace the discount, so it is asked about. A line at $0 is a gift, not a
+ * price: 20% of nothing is nothing, so it goes on the same invoice (Cleo,
+ * 23 Dec 2026: a $0 skirt and a belt at 20% off, which had been split in two).
+ * Pure.
+ */
+export function namedPriceClashesWithFF(items: Array<{ price?: number | null }>, ff: boolean): boolean {
+  return ff && items.some((x) => x.price != null && Number(x.price) !== 0)
+}
+
 /** 20% of the goods and of the tax on them. Pure. */
 export function friendsFamilyRefund(goods: number, goodsTax: number): number {
   return round2((goods + goodsTax) * FRIENDS_AND_FAMILY.percent / 100)

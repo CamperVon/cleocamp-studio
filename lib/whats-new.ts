@@ -590,6 +590,11 @@ export const WHATS_NEW: Update[] = [
     title: 'Mouse can email a customer their receipt',
     text: 'Ask Mouse in chat for a receipt on a paid web order (for example "send the receipt for 2303"). She shows the address on the order and the total, and on your yes emails the customer a PDF receipt, signed Cleo Studio. It only ever goes to the email on the order.',
   },
+  {
+    on: '2026-12-23',
+    title: 'Free item and Friends and Family together',
+    text: 'One invoice can now have a free item at $0 next to items at Friends and Family 20% off. Mouse no longer splits it into an invoice and a separate gift.',
+  },
 ]
 
 /**

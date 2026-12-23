@@ -4683,7 +4683,7 @@ export const TOOLS: Record<string, Tool> = {
             },
           },
           freeShipping: { type: 'boolean' as const, description: 'Shipped only: true ONLY when the person says no shipping charge ("free shipping", "no shipping"). The invoice carries free shipping, so she pays nothing for it at checkout. Pass it again on the send call.' },
-          friendsAndFamily: { type: 'boolean' as const, description: 'true when the person says Friends and Family: 20% off, applied by Shopify. Do not also pass prices.' },
+          friendsAndFamily: { type: 'boolean' as const, description: 'true when the person says Friends and Family: 20% off, applied by Shopify. Do not also pass prices, except a $0 line for something given free.' },
           amountOff: num('Dollars off the whole invoice, ONLY the amount the person named ("take $14 off"). Shopify takes it off after any Friends and Family discount; tax is then on the lower amount. Never work one out yourself, and never to make a total come to a figure: if they name a total, ask what to take off. Pass it again on the send call.'),
           discountCode: str('A Shopify discount code exactly as the person named it ("CLEOFRIEND"). Shopify checks it and takes it off; if it does not exist or does not apply, you are told and nothing is made. Not with friendsAndFamily or amountOff. Pass it again on the send call.'),
           noSalesTax: { type: 'boolean' as const, description: 'true ONLY when the person said not to charge sales tax on this invoice ("waive the tax", "no tax"). Pass it again on the send call.' },
@@ -4730,7 +4730,6 @@ export const TOOLS: Record<string, Tool> = {
       // on the draft, since that price is ours, not Shopify's), and its count,
       // which lives only in the app, comes down here when the invoice is sent.
       const appOnly: Array<{ variantId: string; label: string; qty: number }> = []
-      const named = (items as Array<{ price?: number }>).some((x) => x.price != null)
       for (const it of items as Array<{ productVariantId: string; quantity?: number; price?: number; note?: string }>) {
         const lineNote = typeof it.note === 'string' && it.note.trim() ? it.note.trim() : null
         const v = variants.find((x) => x.id === String(it.productVariantId))
@@ -4756,10 +4755,10 @@ export const TOOLS: Record<string, Tool> = {
       }
       lines.push(...svc.lines)
       const { quoteLiveSale, invoiceLiveSale } = await import('@/lib/live-sale')
-      const { FRIENDS_AND_FAMILY } = await import('@/lib/friends-family')
+      const { FRIENDS_AND_FAMILY, namedPriceClashesWithFF } = await import('@/lib/friends-family')
       const ff = i.friendsAndFamily === true
-      if (ff && named) {
-        return { sent: false, reason: 'Friends and Family is taken off the retail price by Shopify. Leave the prices out, or ask whether a named price should replace the discount. A flat amount off the whole invoice is amountOff, which works with Friends and Family.' }
+      if (namedPriceClashesWithFF(items as Array<{ price?: number }>, ff)) {
+        return { sent: false, reason: 'Friends and Family is taken off the retail price by Shopify, so this check (ours, not Shopify) stops a named price that would replace it. Leave the prices out, or ask whether a named price should replace the discount. A $0 line (a gift) is fine alongside it. A flat amount off the whole invoice is amountOff, which works with Friends and Family.' }
       }
       const amountOff = i.amountOff == null ? null : Math.round(Number(i.amountOff) * 100) / 100
       if (amountOff != null && !(amountOff > 0)) return { sent: false, reason: `"${i.amountOff}" is not an amount to take off. Ask how much.` }
