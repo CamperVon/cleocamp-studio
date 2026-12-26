@@ -51,6 +51,9 @@ export async function proxy(req: NextRequest) {
     pathname === '/api/oauth/register' ||
     pathname === '/api/oauth/token' ||
     pathname === '/oauth/authorize' ||
+    // A one-time link that hands over a client key (lib/core/claim.ts): the
+    // code in the link is checked on the tap, and opening the page does nothing.
+    pathname === '/claim' ||
     // Echoes back only the key it is given; see the route.
     pathname === '/api/manifest'
   ) {

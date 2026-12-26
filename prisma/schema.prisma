@@ -2464,6 +2464,8 @@ model ApiClient {
   rateLimitPerMinute Int      @default(120)
   active             Boolean  @default(true)
   notes              String?
+  /// Whose assistant this is, when it is one person's ("cleo-muse" is Cleo's). What it writes carries its own name, never theirs.
+  personId           String?
   createdAt          DateTime @default(now())
   /// When this row last changed (kept current by the database itself, whoever writes; see ChangeLog).
   updatedAt          DateTime @default(now()) @updatedAt
@@ -2485,6 +2487,14 @@ model ApiKey {
   createdAt   DateTime  @default(now())
   lastUsedAt  DateTime?
   revokedAt   DateTime?
+  /// Handed over by a one-time link (lib/core/claim.ts): the hash of the link's code.
+  claimHash      String?   @unique
+  /// The key, encrypted under the link's code, which is not stored. Wiped when claimed.
+  claimSealed    String?
+  claimExpiresAt DateTime?
+  claimedAt      DateTime?
+  /// Who was signed in to the app when it was claimed, if anyone was.
+  claimedById    String?
   client      ApiClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
   @@index([clientId])

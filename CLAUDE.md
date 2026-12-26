@@ -258,8 +258,12 @@ data. That must not happen again.
   13 Dec 2026). `lib/core/` is the only door for outside agents: `/api/v1`
   (REST, OpenAPI at `/api/v1/openapi.json`) and the agent tools on
   `/api/mcp` both call it. Keys (`smk_…`) belong to an `ApiClient`, are
-  issued once on the Claude Connector page by a personal sign-in, stored
-  only as a SHA-256 hash, and revoked or rotated there; the client's
+  issued once on the Claude Connector page by a personal sign-in, or handed
+  over by a one-time claim link when Brandon asks (`scripts/claim-link.ts`,
+  26 Dec 2026; the key itself never goes in a chat or email), stored only as
+  a SHA-256 hash, and revoked or rotated there; a client that is one person's
+  assistant (`ApiClient.personId`, e.g. Cleo's Muse) is never recorded as that
+  person, and what any client writes ends "[from <its name>]"; the client's
   `scopes` decide what it reads, and every table has a scope in
   `lib/core/entities.ts` (a test fails if a new one has none). No agent
   ever gets a connection string or SQL. Nothing in the schema is named for

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { Db } from '@/lib/core/read'
+import type { Via } from '@/lib/mouse/actor'
 import { isOutward, MOUSE_EXPOSURE } from '@/lib/core/mouse-ops'
 
 /**
@@ -50,14 +51,14 @@ export class WriteError extends Error {
 }
 
 /** Runs one of Mouse's tools as a person (null: nobody). Injected in tests. */
-export type ToolRunner = (tool: string, input: Record<string, unknown>, personId: string | null) => Promise<unknown>
+export type ToolRunner = (tool: string, input: Record<string, unknown>, personId: string | null, via?: Via | null) => Promise<unknown>
 
-const runMouseTool: ToolRunner = async (tool, input, personId) => {
+const runMouseTool: ToolRunner = async (tool, input, personId, via) => {
   const [{ TOOLS }, { asPerson }] = await Promise.all([import('@/lib/mouse/tools'), import('@/lib/mouse/actor')])
   const t = TOOLS[tool]
   if (!t) throw new Error(`Mouse has no tool "${tool}"`)
   // A client has no chat: tools that read a chat thread (keep_file) have operations of their own.
-  return asPerson(personId, () => t.run(input, {}))
+  return asPerson(personId, () => t.run(input, {}), via ?? null)
 }
 
 /** The Mouse tool definitions, for building input schemas. Loaded lazily (they pull in the whole app). */
@@ -651,7 +652,7 @@ export async function performWrite(deps: WriteDeps, w: Writer, body: WriteBody):
   }
   if (gate === 'PROPOSE') return { status: 202, body: answer(row) }
 
-  const done = await execute(deps.db, op, name, input, approval?.personId ?? null, run)
+  const done = await execute(deps.db, op, name, input, approval?.personId ?? null, run, await viaOf(deps.db, w.clientId))
   const saved = await deps.db.writeRequest.update({ where: { id: row.id }, data: { status: done.ok ? 'APPLIED' : 'FAILED', result: json(done.result), ...(await made(deps.db, op, done.ok, done.result)) } })
   return { status: done.ok ? 200 : 422, body: answer(saved) }
 }
@@ -666,14 +667,20 @@ const made = async (db: Db, op: Op, ok: boolean, result: unknown) => {
   return id ? { recordEntity: op.creates!, recordId: id } : {}
 }
 
-async function execute(db: Db, op: Op, name: string, input: Record<string, unknown>, personId: string | null, run: ToolRunner): Promise<{ ok: boolean; result: unknown }> {
+/** The client as its records name it. */
+async function viaOf(db: Db, clientId: string): Promise<Via | null> {
+  const c = await db.apiClient.findUnique({ where: { id: clientId }, select: { name: true, personId: true } })
+  return c && { name: c.name, owned: !!c.personId }
+}
+
+async function execute(db: Db, op: Op, name: string, input: Record<string, unknown>, personId: string | null, run: ToolRunner, via: Via | null): Promise<{ ok: boolean; result: unknown }> {
   let result: unknown
   // The approval is kept beside the input, never passed to the tool.
   const { _approval: _a, ...clean } = input
   void _a
   input = clean
   try {
-    result = op.run ? await op.run(db, input) : await run(op.tool!, input, personId)
+    result = op.run ? await op.run(db, input) : await run(op.tool!, input, personId, via)
   } catch (e) {
     return { ok: false, result: { error: `${name} failed: ${e instanceof Error ? e.message : String(e)}` } }
   }
@@ -727,7 +734,7 @@ export async function approveWrite(deps: WriteDeps, id: string, personId: string
       return { status: 'STALE' as const }
     }
   }
-  const done = await execute(deps.db, op, r.operation, input, personId, run)
+  const done = await execute(deps.db, op, r.operation, input, personId, run, await viaOf(deps.db, r.clientId))
   await deps.db.writeRequest.update({ where: { id }, data: { status: done.ok ? 'APPLIED' : 'FAILED', ...decided, result: json(done.result), ...(await made(deps.db, op, done.ok, done.result)) } })
   return { status: done.ok ? 'APPLIED' as const : 'FAILED' as const, result: done.result }
 }

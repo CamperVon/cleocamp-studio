@@ -92,9 +92,14 @@ export const AGENT_INSTRUCTIONS =
   'working them out yourself. Research tasks Mouse hands out: list_research_tasks, get_research_task, then make_change with ' +
   'ask_research_question or post_research_report, and read the task back to confirm. Money is in cents unless a field says otherwise; dates are Los Angeles calendar dates.'
 
+/** Tells a client which assistant it is, so one person's never speaks as them or as another's. */
+const whoYouAre = (ctx: ToolContext) => ctx.clientName
+  ? `You are connected as ${ctx.clientName}${ctx.worksFor ? `, ${ctx.worksFor}'s own assistant` : ''}. Everything you write is recorded as from ${ctx.clientName}, never as a person or another assistant. `
+  : ''
+
 export function buildServer(db: Db, caller: Caller, ctx: ToolContext) {
   const agent = ctx.audience === 'agent'
-  const server = new McpServer({ name: 'studio-mouse', title: 'Studio Mouse', version: '1.0.0' }, { instructions: agent ? AGENT_INSTRUCTIONS : INSTRUCTIONS })
+  const server = new McpServer({ name: 'studio-mouse', title: 'Studio Mouse', version: '1.0.0' }, { instructions: agent ? whoYouAre(ctx) + AGENT_INSTRUCTIONS : INSTRUCTIONS })
   for (const t of agent ? [...MCP_TOOLS, ...AGENT_TOOLS] as McpTool[] : ALL_TOOLS) {
     server.registerTool(t.name, {
       title: t.title,
@@ -118,7 +123,7 @@ export async function handleMcp(req: Request, deps: { db: Db; origin: string; li
       return new Response(JSON.stringify({ error: 'rate_limited', error_description: `This client may make ${k.rateLimitPerMinute} calls a minute.` }), { status: 429, headers: { 'content-type': 'application/json', 'retry-after': '60' } })
     }
     const agentCaller: Caller = { clientId: k.clientId, personId: null, familyId: k.keyId, expiresAt: new Date(Date.now() + 3600e3) }
-    return serve(deps.db, agentCaller, { audience: 'agent', clientId: k.clientId, scopes: k.scopes, liveStock: deps.liveStock, personId: null, runTool: deps.runTool, origin: deps.origin }, req)
+    return serve(deps.db, agentCaller, { audience: 'agent', clientId: k.clientId, clientName: k.clientName, worksFor: k.worksFor, scopes: k.scopes, liveStock: deps.liveStock, personId: null, runTool: deps.runTool, origin: deps.origin }, req)
   }
   // Muse's old shared key (MUSE_API_KEY) no longer opens anything (Brandon, 13 Dec 2026:
   // "one scoped key per client, no agent-specific side doors").

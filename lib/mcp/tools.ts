@@ -33,6 +33,9 @@ export type ToolContext = {
   /** For audience agent: the client and what it may read. */
   clientId?: string
   scopes?: readonly string[]
+  /** For audience agent: its name, and whose assistant it is when it is one person's. */
+  clientName?: string
+  worksFor?: string | null
   liveStock?: LiveStock
   /** Who approved the connection (a personal sign-in), or null for the shared password. */
   personId?: string | null

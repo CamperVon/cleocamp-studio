@@ -595,6 +595,11 @@ export const WHATS_NEW: Update[] = [
     title: 'Free item and Friends and Family together',
     text: 'One invoice can now have a free item at $0 next to items at Friends and Family 20% off. Mouse no longer splits it into an invoice and a separate gift.',
   },
+  {
+    on: '2026-12-26', path: '/agent-changes',
+    title: 'Cleo\'s Muse can use Mouse',
+    text: 'Cleo\'s Muse has its own key to Mouse, separate from Poke\'s, and can be switched off on its own on the Claude Connector page. Notes, to-dos and stock it writes say "from Cleo\'s Muse", and Poke\'s now say "from Poke"; the Agent changes page lists every change with the assistant that made it.',
+  },
 ]
 
 /**
