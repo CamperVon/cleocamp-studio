@@ -102,7 +102,8 @@ test('add_note runs Mouse\'s own tool, is marked as an outside assistant\'s, and
   const again = await post(body, undefined, true)
   assert.equal(again.json.replayed, true)
   assert.equal(again.json.write_id, r.json.write_id)
-  assert.equal(await db.note.count({ where: { content: body.input.content } }), 1, 'the replay wrote nothing')
+  assert.equal(await db.note.count({ where: { content: { startsWith: body.input.content } } }), 1, 'the replay wrote nothing')
+  assert.equal(note.content, `${body.input.content} [from Poke]`, 'the note says which assistant wrote it')
   const clash = await post({ ...body, input: { ...body.input, content: 'something else' } }, undefined, true)
   assert.equal(clash.status, 409)
   assert.equal(clash.json.error.code, 'idempotency_conflict')
@@ -340,6 +341,38 @@ test('update_purchase_order from Poke returns APPLIED and changes the PO', async
   assert.equal(checked.audit.client, 'poke')
   assert.equal(checked.audit.reason, 'Brandon: 50% deposit paid to Lorena')
   assert.deepEqual(checked.audit.input, { poNumber: '9425', depositPaidAt: '2026-12-12' })
+})
+
+test('what Cleo\'s Muse writes is tagged as its own, never Cleo\'s or Poke\'s, even when Cleo approved it', async () => {
+  const client = await db.apiClient.findUniqueOrThrow({ where: { id: 'cleo-muse' } })
+  assert.equal(client.personId, 'per_cleo')
+  assert.deepEqual([...client.scopes].sort(), [...(await db.apiClient.findUniqueOrThrow({ where: { id: 'poke' } })).scopes, 'send'].filter((s, i, a) => a.indexOf(s) === i).sort(), 'the same reach as Poke')
+  await db.person.create({ data: { id: 'per_cleo', name: 'Cleo Camp', active: false } })
+  const { newKey } = await import('../lib/core/auth')
+  const key = newKey()
+  await db.apiKey.create({ data: { clientId: 'cleo-muse', keyHash: key.hash, prefix: key.prefix } })
+  const approval = { by: 'Cleo', words: 'yes, log it' }
+  const reason = 'Cleo asked'
+
+  const note = await post({ operation: 'add_note', input: { content: 'Silver is on hold.', supersedes: 'none' }, idempotency_key: k(), reason, approval }, key.key, true)
+  assert.equal((await db.note.findUniqueOrThrow({ where: { id: note.json.result.id } })).content, "Silver is on hold. [from Cleo's Muse]")
+
+  const todo = await post({ operation: 'create_todo', input: { title: 'Call the dye house about indigo' }, idempotency_key: k(), reason, approval }, key.key, true)
+  assert.equal((await db.actionItem.findUniqueOrThrow({ where: { id: todo.json.result.id } })).detail, "[from Cleo's Muse]")
+
+  const prev = process.env.INVENTORY_WRITES
+  process.env.INVENTORY_WRITES = 'on'
+  const stock = await post({ operation: 'log_inventory_event', input: { componentId: 'c_silver', atVendorId: 'v_lor', type: 'COUNTED', countedQty: 9 }, idempotency_key: k(), reason, approval }, key.key, true)
+  if (prev === undefined) delete process.env.INVENTORY_WRITES; else process.env.INVENTORY_WRITES = prev
+  assert.equal(stock.json.status, 'APPLIED', JSON.stringify(stock.json))
+  const e = await db.inventoryEvent.findFirstOrThrow({ where: { componentId: 'c_silver' }, orderBy: { createdAt: 'desc' } })
+  assert.equal(e.createdById, null, 'not filed under Cleo')
+  assert.match(e.note ?? '', /\[from Cleo's Muse\]$/)
+
+  const audit = await db.writeRequest.findUniqueOrThrow({ where: { id: stock.json.write_id } })
+  assert.equal(audit.clientId, 'cleo-muse')
+  const index = await (await v1('', { key: key.key })).json()
+  assert.deepEqual([index.client, index.client_name, index.works_for], ['cleo-muse', "Cleo's Muse", 'Cleo Camp'])
 })
 
 test('a stale expected_version is refused with nothing written, not even an audit row', async () => {

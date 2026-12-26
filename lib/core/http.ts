@@ -100,7 +100,7 @@ async function route_(parts: string[], params: URLSearchParams, caller: KeyCalle
   switch (head ?? 'index') {
     case 'index':
       return json({
-        name: 'Studio Mouse API', version: 1, client: caller.clientId, scopes: caller.scopes,
+        name: 'Studio Mouse API', version: 1, client: caller.clientId, client_name: caller.clientName, works_for: caller.worksFor, scopes: caller.scopes,
         links: {
           openapi: `${origin}/api/v1/openapi.json`, schema: `${origin}/api/v1/schema`, entities: `${origin}/api/v1/entities/{entity}`,
           export: `${origin}/api/v1/export/{entity}`, changes: `${origin}/api/v1/changes?after=0`, summaries: `${origin}/api/v1/summaries`, operations: `${origin}/api/v1/operations`, research: `${origin}/api/v1/research?status=open`, chat_history: `${origin}/api/v1/chat-history/search?query=…`, writes: `POST ${origin}/api/v1/writes`,

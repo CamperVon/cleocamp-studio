@@ -33,6 +33,12 @@ Keys are issued in the app, by a person, never by an agent:
 5. Send it as a bearer token on every request:
    `Authorization: Bearer smk_…`
 
+**By a one-time link** (26 Dec 2026), for someone who is not at the Connector
+page: `npx tsx scripts/claim-link.ts <client id> --issued-by <person id>` makes
+a key, tests it on the live app and prints a link good for 7 days and one use.
+The link's page walks them through it; the issuer gets an email when it is
+claimed. A key whose link expires unclaimed stops working.
+
 Only a hash of the key is stored, so a lost key cannot be recovered: issue a
 new one and revoke the old.
 

@@ -52,7 +52,7 @@ export default async function Connector() {
     // What Claude chats told Mouse (tell_mouse), and what Mouse said back.
     db.chatMessage.findMany({ where: { thread: { title: FROM_CLAUDE_TITLE } }, orderBy: { createdAt: 'desc' }, take: 200, select: { id: true, threadId: true, role: true, content: true, createdAt: true } }),
     // Outside clients with their own keys (lib/core/auth.ts).
-    db.apiClient.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true, scopes: true, active: true, rateLimitPerMinute: true, keys: { where: { revokedAt: null }, orderBy: { createdAt: 'desc' }, select: { id: true, prefix: true, createdAt: true, createdById: true, lastUsedAt: true } } } }),
+    db.apiClient.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true, scopes: true, active: true, rateLimitPerMinute: true, personId: true, keys: { where: { revokedAt: null }, orderBy: { createdAt: 'desc' }, select: { id: true, prefix: true, createdAt: true, createdById: true, lastUsedAt: true, claimHash: true, claimedAt: true, claimExpiresAt: true } } } }),
   ])
   const who = new Map(people.map((p) => [p.id, p.name]))
   const apps = [...new Map(live.map((g) => [g.clientId, g])).values()]
@@ -120,7 +120,7 @@ export default async function Connector() {
                 </span>
               }>
                 <div className="space-y-3 px-4 pb-3 sm:px-5">
-                  <p className="text-xs text-muted">Up to {c.rateLimitPerMinute} calls a minute. Tap one to switch it on or off; the key keeps working for the rest.</p>
+                  <p className="text-xs text-muted">{c.personId && who.get(c.personId) ? `${who.get(c.personId)}'s own assistant. ` : ''}Up to {c.rateLimitPerMinute} calls a minute. Tap one to switch it on or off; the key keeps working for the rest.</p>
                   <div className="flex flex-wrap gap-1.5">
                     {SCOPES.map((s) => {
                       const on = c.scopes.includes(s)
@@ -140,7 +140,7 @@ export default async function Connector() {
                     <ul className="space-y-1.5">
                       {c.keys.map((k) => (
                         <li key={k.id} className="flex items-center justify-between gap-3 text-xs">
-                          <span><span className="font-mono">{k.prefix}…</span> <span className="text-muted">issued {when(k.createdAt)}{k.createdById && who.get(k.createdById) ? ` by ${who.get(k.createdById)}` : ''} · {k.lastUsedAt ? `last used ${when(k.lastUsedAt)}` : 'not used yet'}</span></span>
+                          <span><span className="font-mono">{k.prefix}…</span> <span className="text-muted">issued {when(k.createdAt)}{k.createdById && who.get(k.createdById) ? ` by ${who.get(k.createdById)}` : ''} · {k.lastUsedAt ? `last used ${when(k.lastUsedAt)}` : 'not used yet'}{k.claimHash ? (k.claimedAt ? ` · claimed ${when(k.claimedAt)}` : k.claimExpiresAt && k.claimExpiresAt > now ? ` · claim link open until ${when(k.claimExpiresAt)}` : ' · claim link expired') : ''}</span></span>
                           <form action={revokeKey}><input type="hidden" name="keyId" value={k.id} /><button type="submit" className="rounded-lg border border-line px-2.5 py-1 text-xs">Revoke</button></form>
                         </li>
                       ))}

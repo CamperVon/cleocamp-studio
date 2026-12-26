@@ -1,5 +1,5 @@
 import { BomRefusal, coversEverySize, lineScopeLabel, matchColorway, pickBomLine } from '@/lib/bom'
-import { currentActor } from '@/lib/mouse/actor'
+import { currentActor, currentAuthor, signed } from '@/lib/mouse/actor'
 import type Anthropic from '@anthropic-ai/sdk'
 import { db } from '@/lib/db'
 import { chooseDeliverTo } from '@/lib/po-deliver-to'
@@ -171,7 +171,7 @@ export async function writeEvent(args: {
         data: {
           componentId: args.componentId, deltaQty: String(resolvedDelta),
           countedQty: args.countedQty === undefined ? null : String(args.countedQty),
-          type: args.type as never, source: args.source ?? 'CHAT', note: args.note ?? null, createdById: currentActor(),
+          type: args.type as never, source: args.source ?? 'CHAT', note: signed(args.note ?? null), createdById: currentAuthor(),
           locationId, atVendorId,
         },
       })
@@ -305,7 +305,7 @@ export async function writeEvent(args: {
         data: {
           id: eventId, productVariantId: args.productVariantId, deltaQty: String(resolvedDelta),
           countedQty: args.countedQty === undefined ? null : String(args.countedQty),
-          type: args.type as never, source: 'CHAT', note: args.note ?? null, createdById: currentActor(),
+          type: args.type as never, source: 'CHAT', note: signed(args.note ?? null), createdById: currentAuthor(),
         },
       })
       await tx.productVariant.update({
@@ -890,8 +890,8 @@ export const TOOLS: Record<string, Tool> = {
       await db.actionItem.create({
         data: {
           kind: kind === 'unclear' ? 'QUESTION' : 'GAP', title, source: 'CHAT', assignedToId: 'per_brandon',
-          detail: [why, i.from ? `From: ${String(i.from).slice(0, 200)}` : ''].filter(Boolean).join('\n\n'),
-          ...(actor ? { createdById: actor } : {}),
+          detail: signed([why, i.from ? `From: ${String(i.from).slice(0, 200)}` : ''].filter(Boolean).join('\n\n')),
+          ...(currentAuthor() ? { createdById: currentAuthor() } : {}),
         },
       })
       // Brandon asking in the chat is already looking at the answer; it is filed, not mailed.
@@ -941,7 +941,7 @@ export const TOOLS: Record<string, Tool> = {
     run: async (i) => (await alreadyOpen(i)) ??
       db.actionItem.create({
         data: {
-          kind: 'QUESTION', title: i.title, detail: i.detail ?? null,
+          kind: 'QUESTION', title: i.title, detail: signed(i.detail ?? null),
           entityType: (i.entityType ?? 'GENERAL') as never,
           entityId: i.entityId ?? null, source: 'CHAT',
           urgent: i.urgent === true,
@@ -1001,7 +1001,7 @@ export const TOOLS: Record<string, Tool> = {
       }
       return db.actionItem.update({
         where: { id: i.id },
-        data: { resolved: true, resolvedAt: new Date(), resolutionNote: i.resolution },
+        data: { resolved: true, resolvedAt: new Date(), resolutionNote: signed(i.resolution) },
         select: { id: true, title: true },
       })
     },
@@ -1059,7 +1059,7 @@ export const TOOLS: Record<string, Tool> = {
     run: async (i) => (await alreadyOpen(i)) ??
       db.actionItem.create({
         data: {
-          kind: 'TODO', title: i.title, detail: i.detail ?? null,
+          kind: 'TODO', title: i.title, detail: signed(i.detail ?? null),
           dueDate: i.dueDate ? new Date(i.dueDate + 'T12:00:00-07:00') : null,
           entityType: (i.entityType ?? 'GENERAL') as never,
           entityId: i.entityId ?? null,
@@ -1276,7 +1276,7 @@ export const TOOLS: Record<string, Tool> = {
     run: async (i) => {
       const created = await db.note.create({
         data: {
-          content: i.content, entityType: (i.entityType ?? 'GENERAL') as never,
+          content: signed(String(i.content)), entityType: (i.entityType ?? 'GENERAL') as never,
           entityId: i.entityId ?? null, source: 'CHAT',
         },
         select: { id: true },
@@ -2297,7 +2297,7 @@ export const TOOLS: Record<string, Tool> = {
         const colours = ids.length ? ids.map((id) => product.colorways.find((c) => c.id === id)!.customerName) : [null]
         const { addVariantsInShopify } = await import('@/lib/shopify-variants')
         const soldOut = i.soldOut === true
-        const r = await addVariantsInShopify(product.id, colours, sizesIn, currentActor(), { soldOut })
+        const r = await addVariantsInShopify(product.id, colours, sizesIn, currentAuthor(), { soldOut })
         if (!r.ok) return { created: 0, error: r.error }
         return {
           created: r.created.length, alreadyInShopify: r.already, names: r.created, skus: r.skus,
@@ -3683,7 +3683,7 @@ export const TOOLS: Record<string, Tool> = {
           toAddress: to.join(', '), ccAddress: cc.join(', '),
           subject, body,
           resendId: (res as { id?: string }).id ?? null,
-          sentBy: reviewOnly ? 'chat (send_purchase_order, review copy)' : internal ? 'chat (send_purchase_order, via ' + to.join(', ') + ')' : 'chat (send_purchase_order)',
+          sentBy: signed(reviewOnly ? 'chat (send_purchase_order, review copy)' : internal ? 'chat (send_purchase_order, via ' + to.join(', ') + ')' : 'chat (send_purchase_order)'),
         },
       })
       if (reviewOnly) {
@@ -4068,7 +4068,7 @@ export const TOOLS: Record<string, Tool> = {
       if (!p) return { imported: false, reason: `No Shopify product ${i.shopifyProductId}. Search again with find_in_shopify.` }
       const r = await importShopifyProduct(p, {
         intoProductId: typeof i.intoProductId === 'string' && i.intoProductId ? i.intoProductId : undefined,
-        asNew: i.asNew === true, actorId: currentActor(),
+        asNew: i.asNew === true, actorId: currentAuthor(),
       })
       if (!r.imported) return r
       const { replacedCountsSay } = await import('@/lib/count-replaced')
@@ -4553,7 +4553,7 @@ export const TOOLS: Record<string, Tool> = {
           toAddress: to, ccAddress: cc.join(', '),
           subject: String(i.subject), body: String(i.body),
           resendId: (res as { id?: string }).id ?? null,
-          sentBy: (fromEmail ? 'email (send_email)' : 'chat (send_email)') + (sendAt ? sched.scheduledTag(sendAt) : ''),
+          sentBy: signed((fromEmail ? 'email (send_email)' : 'chat (send_email)') + (sendAt ? sched.scheduledTag(sendAt) : '')),
         },
         select: { id: true },
       })

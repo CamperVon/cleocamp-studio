@@ -21,11 +21,13 @@ export function newKey(): { key: string; hash: string; prefix: string } {
 
 /** The bearer token in a request, if it is shaped like one of our keys. */
 export function bearerKey(authorization: string | null): string | null {
-  const m = /^Bearer\s+(\S+)$/i.exec(authorization ?? '')
+  // The key alone, or "Bearer" typed twice, is what someone gets who is asked
+  // for "the header" and for "the key" in the same box; it is the same key.
+  const m = /^(?:Bearer\s+)*(\S+)$/i.exec((authorization ?? '').trim())
   return m && m[1].startsWith(KEY_PREFIX) && m[1].length >= 40 ? m[1] : null
 }
 
-export type KeyCaller = Reader & { keyId: string; rateLimitPerMinute: number }
+export type KeyCaller = Reader & { keyId: string; rateLimitPerMinute: number; clientName: string; worksFor: string | null }
 
 /**
  * The client behind a key, or null: unknown key, revoked key, or a client
@@ -34,13 +36,16 @@ export type KeyCaller = Reader & { keyId: string; rateLimitPerMinute: number }
 export async function callerForKey(db: Db, key: string): Promise<KeyCaller | null> {
   const row = await db.apiKey.findUnique({
     where: { keyHash: hashKey(key) },
-    select: { id: true, revokedAt: true, lastUsedAt: true, client: { select: { id: true, active: true, scopes: true, rateLimitPerMinute: true } } },
+    select: { id: true, revokedAt: true, lastUsedAt: true, claimHash: true, claimedAt: true, claimExpiresAt: true, client: { select: { id: true, name: true, personId: true, active: true, scopes: true, rateLimitPerMinute: true } } },
   })
   if (!row || row.revokedAt || !row.client.active) return null
+  // Made for a claim link nobody opened in time (lib/core/claim.ts): it was never handed over.
+  if (row.claimHash && !row.claimedAt && (row.claimExpiresAt?.getTime() ?? 0) <= Date.now()) return null
   if (!row.lastUsedAt || Date.now() - row.lastUsedAt.getTime() > 60_000) {
     await db.apiKey.update({ where: { id: row.id }, data: { lastUsedAt: new Date() } }).catch(() => {})
   }
-  return { clientId: row.client.id, personId: null, scopes: row.client.scopes, keyId: row.id, rateLimitPerMinute: row.client.rateLimitPerMinute }
+  const owner = row.client.personId ? await db.person.findUnique({ where: { id: row.client.personId }, select: { name: true } }) : null
+  return { clientName: row.client.name, worksFor: owner?.name ?? null, clientId: row.client.id, personId: null, scopes: row.client.scopes, keyId: row.id, rateLimitPerMinute: row.client.rateLimitPerMinute }
 }
 
 /** Is this client over its limit? Counted from the call log over the last minute. */

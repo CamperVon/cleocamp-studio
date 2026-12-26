@@ -1243,6 +1243,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/friends-family.ts`, `lib/mouse/tools.ts` (`invoice_live_sale`), `tests/friends-family-clash.test.ts`.
 - **Needs:** Shopify.
 
+### Hand a client key to someone by a one-time link, and name the assistant on what it writes
+- **Problem:** a key could only be read off the Connector page by the person issuing it, so giving a colleague's own assistant a key meant sending the key in a chat or email. And an assistant's note read "an outside assistant", while a stock entry it made with someone's approval was filed under that person's name.
+- **Change:** a key can be made and tested first, then handed over by a link that works once within 7 days. Until then it is kept encrypted under the link's own code, which is not stored and sits after the # so it reaches no log; claiming wipes the copy and emails the issuer; an unclaimed key dies with its link. The claim page walks a non-technical person through it. A client can belong to one person (`ApiClient.personId`): its records are never authored as a person, and every note, to-do, question, stock entry and email log an assistant writes ends "[from <its name>]". The bearer check also accepts the key alone or "Bearer" twice.
+- **Files:** `lib/core/claim.ts`, `app/claim/`, `scripts/claim-link.ts`, `proxy.ts`, `lib/core/auth.ts`, `lib/core/write.ts`, `lib/mouse/actor.ts`, `lib/mouse/tools.ts`, `lib/unit-convert.ts`, `lib/mcp/server.ts`, `prisma/migrations/20261226200000_key_claims`, `tests/claim.test.ts`, `tests/agent-writes.test.ts`. Leave out the client row the migration inserts.
+- **Needs:** email (the "claimed" notice). No Shopify.
+
 ---
 
 ## Setup notes for a new install

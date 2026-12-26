@@ -7846,6 +7846,14 @@
      "list": false
     },
     {
+     "name": "personId",
+     "type": "String",
+     "kind": "scalar",
+     "optional": true,
+     "list": false,
+     "doc": "Whose assistant this is, when it is one person's (\"cleo-muse\" is Cleo's). What it writes carries its own name, never theirs."
+    },
+    {
      "name": "createdAt",
      "type": "DateTime",
      "kind": "scalar",
@@ -7946,6 +7954,45 @@
      "kind": "scalar",
      "optional": true,
      "list": false
+    },
+    {
+     "name": "claimHash",
+     "type": "String",
+     "kind": "scalar",
+     "optional": true,
+     "list": false,
+     "unique": true,
+     "doc": "Handed over by a one-time link (lib/core/claim.ts): the hash of the link's code."
+    },
+    {
+     "name": "claimSealed",
+     "type": "String",
+     "kind": "scalar",
+     "optional": true,
+     "list": false,
+     "doc": "The key, encrypted under the link's code, which is not stored. Wiped when claimed."
+    },
+    {
+     "name": "claimExpiresAt",
+     "type": "DateTime",
+     "kind": "scalar",
+     "optional": true,
+     "list": false
+    },
+    {
+     "name": "claimedAt",
+     "type": "DateTime",
+     "kind": "scalar",
+     "optional": true,
+     "list": false
+    },
+    {
+     "name": "claimedById",
+     "type": "String",
+     "kind": "scalar",
+     "optional": true,
+     "list": false,
+     "doc": "Who was signed in to the app when it was claimed, if anyone was."
     },
     {
      "name": "client",

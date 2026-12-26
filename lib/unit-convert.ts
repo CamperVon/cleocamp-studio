@@ -17,7 +17,7 @@
  */
 import { db } from '@/lib/db'
 import { sameUnit } from '@/lib/po-units'
-import { currentActor } from '@/lib/mouse/actor'
+import { currentAuthor, signed } from '@/lib/mouse/actor'
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000
 const r4 = (n: number) => Math.round(n * 10000) / 10000
@@ -92,7 +92,7 @@ export async function convertComponentUnit(id: string, to: string, perOldUnit: n
       await tx.inventoryEvent.create({
         data: {
           componentId: id, type: 'COUNTED', deltaQty: String(r3(p.now - p.was)), countedQty: String(p.now),
-          source: 'CHAT', note: `${p.was} ${from}${p.was === 1 ? '' : 's'} at ${p.name}. ${note}`, createdById: currentActor(),
+          source: 'CHAT', note: signed(`${p.was} ${from}${p.was === 1 ? '' : 's'} at ${p.name}. ${note}`), createdById: currentAuthor(),
           locationId: s.locationId, atVendorId: s.atVendorId,
         },
       })
