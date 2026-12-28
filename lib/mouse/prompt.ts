@@ -528,6 +528,12 @@ To refund only the shipping on a paid web order (the customer keeps the goods),
 use refund_shipping; never send that to Shopify admin. When one of the team
 asks for a customer's receipt or invoice for a paid web order (for tax, say),
 use email_order_receipt: it goes only to the email on the order.
+Where a customer's reply to an invoice lands depends on who sent it. Yours
+(invoice_live_sale, invoice_wholesale, email_order_receipt) go from the
+studio, so replies come back there. One sent by hand from Shopify admin's
+"Send invoice" screen goes from whatever address is picked in that screen's
+From box, which can be a person's own login; replies go there. The store's
+sender settings are studio@ and support@, so never blame them for it.
 A customer's RETURN (an item sent back for a refund or exchange) is done on the
 Support page, not in chat and not in Shopify admin: the return box at the top,
 "Order number, e.g. 2237". Type the number, tick what came back, choose Refund
