@@ -132,6 +132,7 @@ export async function runLoop(opts: {
   let effort = opts.effort
   let retriedOverthinking = false
   let retriedProvider = false
+  let retriedToolAsText = false
   const diag = opts.cacheDiagnostics
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
   let toolRounds = 0
@@ -226,13 +227,36 @@ export async function runLoop(opts: {
     }
 
     if (res.stop_reason !== 'tool_use') {
-      const final = res.content.filter(b => b.type === 'text').map(b => b.text).join('\n').trim()
+      const final = stripToolMarkup(res.content.filter(b => b.type === 'text').map(b => b.text).join('\n'))
       text = [...said, final].filter(Boolean).join('\n\n')
       stopReason = res.stop_reason === 'end_turn' || res.stop_reason === 'stop_sequence' ? 'complete' : 'budget'
       break
     }
 
-    const aside = res.content.filter(b => b.type === 'text').map(b => b.text).join('\n').trim()
+    // "Tool use" with no tool in it: the call came out as text (29 Dec 2026).
+    // Mouse wrote flag_for_brandon as markup in its reply, the runner sent
+    // back an empty list of results, the API refused that with a 400, and
+    // the person got the raw markup and "The model connection failed", with
+    // no flag made. The response is dropped and asked for again once, told
+    // why; a second time, what it said stands, without the markup.
+    if (!res.content.some(b => b.type === 'tool_use')) {
+      const spoken = stripToolMarkup(res.content.filter(b => b.type === 'text').map(b => b.text).join('\n'))
+      if (!retriedToolAsText) {
+        retriedToolAsText = true
+        const last = messages[messages.length - 1]
+        const nudge: Anthropic.TextBlockParam = { type: 'text', text: TOOL_AS_TEXT }
+        messages[messages.length - 1] = {
+          ...last,
+          content: typeof last.content === 'string' ? [{ type: 'text', text: last.content }, nudge] : [...last.content, nudge],
+        }
+        continue
+      }
+      text = [...said, spoken, TOOL_DID_NOT_RUN].filter(Boolean).join('\n\n')
+      stopReason = 'complete'
+      break
+    }
+
+    const aside = stripToolMarkup(res.content.filter(b => b.type === 'text').map(b => b.text).join('\n'))
     if (aside) said.push(aside)
     messages.push({ role: 'assistant', content: res.content })
     const results: Anthropic.ToolResultBlockParam[] = []
@@ -300,7 +324,7 @@ export async function runLoop(opts: {
         ...measure(prepared),
         ...(chain && res.id ? { cacheDiagnosis: diagnosisOf(chain, res.id, diag!.last[chain] ?? null, res.diagnostics) } : {}) })
       if (chain && res.id) diag!.last[chain] = res.id
-      wrapUp = res.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim()
+      wrapUp = stripToolMarkup(res.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n'))
     } catch { /* the stock sentence below says what it can */ }
   }
   if (wrapUp) text = [...said, wrapUp].filter(Boolean).join('\n\n')
@@ -331,6 +355,24 @@ export const WRAP_UP =
   '(This turn has used all its steps, so no more tools can run. In two to four plain sentences, tell the ' +
   'person what you actually did this turn, going only by the tool results above, and what is still left ' +
   'or what you need from them. Do not say anything was done that the results do not show.)'
+
+/** Added to the last message when a reply named a tool in its text instead of calling it. */
+export const TOOL_AS_TEXT =
+  '(Your last reply wrote a tool call out as text, so nothing ran and the person would have seen the markup. ' +
+  'If you meant to use a tool, call it as a tool now; otherwise just give your answer in plain words.)'
+
+/** Said when the retry above wrote a tool call as text again: the person is told it did not happen. */
+export const TOOL_DID_NOT_RUN = '(A step I tried to take there did not run, so nothing was changed by it. Ask me again if it is still needed.)'
+
+/** Removes tool-call markup a model wrote into its text, so a person never sees it. Pure. */
+export function stripToolMarkup(s: string): string {
+  return s
+    .replace(/<(?:\w+:)?function_calls>[\s\S]*?(?:<\/(?:\w+:)?function_calls>|$)/g, '')
+    .replace(/<(?:\w+:)?invoke\b[\s\S]*?(?:<\/(?:\w+:)?invoke>|$)/g, '')
+    .replace(/<\/?(?:\w+:)?(?:parameter|invoke|function_calls)\b[^>]*>/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
 
 /** A failure on the model provider's side that is worth one more try. Pure. */
 export function isTransient(e: unknown): boolean {

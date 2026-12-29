@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { runLoop, requireComplete } from '../lib/mouse/runner'
+import { runLoop, requireComplete, stripToolMarkup, TOOL_AS_TEXT, TOOL_DID_NOT_RUN } from '../lib/mouse/runner'
 import { completedWrites, diagnosticValue } from '../lib/mouse/outcomes'
 import type Anthropic from '@anthropic-ai/sdk'
 
@@ -301,4 +301,41 @@ test('no wrap-up when the turn finished, or when nothing was attempted', async (
   const offline = await runLoop({ ...base, create: async () => { m++; throw new Error('offline') }, execute: async () => ({}) })
   assert.equal(m, 1, 'a failed connection gets no extra request')
   assert.match(offline.text, /connection failed/)
+})
+
+test('a tool call written as text is asked for again once, never sent back as an empty result (29 Dec)', async () => {
+  const leaked = 'I let Brandon know.\n\n<invoke name="flag_for_brandon">\n<parameter name="what">x</parameter>\n</invoke>'
+  let n = 0, ran = 0
+  const r = await runLoop({ ...base,
+    create: async req => {
+      n++
+      for (const m of req.messages) if (m.role === 'user') assert.ok(typeof m.content === 'string' || (m.content as unknown[]).length > 0)
+      if (n === 1) return response([{ type: 'text', text: leaked, citations: null }])
+      const last = req.messages.at(-1)!.content as Anthropic.TextBlockParam[]
+      if (n === 2) { assert.equal(last.at(-1)!.text, TOOL_AS_TEXT); return response([toolUse('update_purchase_order')]) }
+      return answer
+    }, execute: async () => { ran++; return { updated: true } },
+  })
+  assert.equal(ran, 1)
+  assert.equal(r.usage.stopReason, 'complete')
+  assert.ok(!r.text.includes('<invoke'))
+})
+
+test('a second tool call as text: the words stand without the markup and the person is told it did not run', async () => {
+  const leaked = 'Here is the answer.\n<invoke name="flag_for_brandon"><parameter name="what">x</parameter></invoke>'
+  let n = 0
+  const r = await runLoop({ ...base,
+    create: async () => { n++; return response([{ type: 'text', text: leaked, citations: null }]) },
+    execute: async () => { throw new Error('nothing should run') },
+  })
+  assert.equal(n, 2)
+  assert.equal(r.usage.stopReason, 'complete')
+  assert.equal(r.text, `Here is the answer.\n\n${TOOL_DID_NOT_RUN}`)
+})
+
+test('tool-call markup is stripped from what a person reads', () => {
+  assert.equal(stripToolMarkup('Done.\n\n<invoke name="a">\n<parameter name="b">c</parameter>\n</invoke>\n\nMore.'), 'Done.\n\nMore.')
+  assert.equal(stripToolMarkup('Done. <function_calls><invoke name="a"></invoke></function_calls>'), 'Done.')
+  assert.equal(stripToolMarkup('Cut off <invoke name="a"><parameter name="b">half'), 'Cut off')
+  assert.equal(stripToolMarkup('Use <b>bold</b> and 3 < 4.'), 'Use <b>bold</b> and 3 < 4.')
 })

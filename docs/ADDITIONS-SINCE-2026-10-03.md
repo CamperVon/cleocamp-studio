@@ -1249,6 +1249,12 @@ It holds code changes only: no customer, order or stock data, and nothing that o
 - **Files:** `lib/core/claim.ts`, `app/claim/`, `scripts/claim-link.ts`, `proxy.ts`, `lib/core/auth.ts`, `lib/core/write.ts`, `lib/mouse/actor.ts`, `lib/mouse/tools.ts`, `lib/unit-convert.ts`, `lib/mcp/server.ts`, `prisma/migrations/20261226200000_key_claims`, `tests/claim.test.ts`, `tests/agent-writes.test.ts`. Leave out the client row the migration inserts.
 - **Needs:** email (the "claimed" notice). No Shopify.
 
+### A tool call the model writes as text no longer kills the turn
+- **Problem:** the model sometimes writes a tool call out as text while the API still reports the stop reason as "tool use". The loop found no tool blocks, sent back an empty list of results, and the API refused that with a 400. The person saw the raw call markup and "The model connection failed", and the step never happened.
+- **Change:** a response that says "tool use" but holds no tool call is dropped and asked for again once, told why. If it happens again, the words stand and the person is told the step did not run. Tool-call markup is stripped from everything a person reads.
+- **Files:** `lib/mouse/runner.ts` (`stripToolMarkup`, `TOOL_AS_TEXT`, `TOOL_DID_NOT_RUN`), `tests/runner.test.ts`.
+- **Needs:** neither Shopify nor email.
+
 ---
 
 ## Setup notes for a new install
